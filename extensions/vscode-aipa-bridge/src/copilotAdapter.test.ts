@@ -258,6 +258,14 @@ describe('resolveWorkspaceTarget and NodeActionExecutor symlink escape preventio
     expect(() => validateAndParseSafeCommand(workspace, 'cat ../../etc/passwd')).toThrow();
     expect(() => validateAndParseSafeCommand(workspace, 'cat ~/.ssh/id_rsa')).toThrow();
     expect(() => validateAndParseSafeCommand(workspace, 'git -c core.fsmonitor=evil status')).toThrow();
+    expect(() => validateAndParseSafeCommand(workspace, 'git --git-dir=/etc status')).toThrow();
+    expect(() => validateAndParseSafeCommand(workspace, 'git --work-tree=../outside status')).toThrow();
+    expect(() => validateAndParseSafeCommand(workspace, 'git -C /etc status')).toThrow();
+    expect(() => validateAndParseSafeCommand(workspace, 'pnpm dlx evil-pkg')).toThrow();
+    expect(() => validateAndParseSafeCommand(workspace, 'npm exec evil-pkg')).toThrow();
+    expect(() => validateAndParseSafeCommand(workspace, 'npx evil-pkg')).toThrow();
+    expect(() => validateAndParseSafeCommand(workspace, 'npx --no-install vitest run')).not.toThrow();
+    expect(() => validateAndParseSafeCommand(workspace, 'find . -fprint=/etc/pwn')).toThrow();
     await expect(executor.runCommand(outside, 'ls')).rejects.toThrow();
   });
 

@@ -67,6 +67,16 @@ async function startBridge(): Promise<void> {
     return;
   }
 
+  if (config.allowedWorkspaces.length === 0) {
+    logLine(
+      'Cannot start AIPA Copilot Bridge: open a workspace folder or configure aipaBridge.allowedWorkspaces.',
+    );
+    void vscode.window.showWarningMessage(
+      'AIPA Copilot Bridge requires an open workspace folder or aipaBridge.allowedWorkspaces before starting.',
+    );
+    return;
+  }
+
   const executor = new NodeActionExecutor({
     allowedWorkspaces: config.allowedWorkspaces,
     allowedCommands: config.allowedCommands,
@@ -77,6 +87,7 @@ async function startBridge(): Promise<void> {
     secret: config.secret,
     runner,
     allowedWorkspaces: config.allowedWorkspaces,
+    requireAllowedWorkspaces: true,
     logger: logLine,
   });
 

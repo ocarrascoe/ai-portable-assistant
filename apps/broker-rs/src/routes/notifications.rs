@@ -221,8 +221,14 @@ async fn diagnostics_handler(State(state): State<Arc<AppState>>) -> Response {
         .map_or(0, |d| d.as_secs());
 
     let lan_ip = resolve_lan_ip();
-    let tailscale = resolve_tailscale_status();
-    let launchd = resolve_launchd_status();
+    let mut tailscale = resolve_tailscale_status();
+    let mut launchd = resolve_launchd_status();
+    if state.config.profile.is_enterprise_safe() {
+        if tailscale.error.is_some() {
+            tailscale.error = Some("Tailscale unavailable".to_string());
+        }
+        launchd.pid = None;
+    }
 
     Json(DiagnosticsResponse {
         status: "ok",

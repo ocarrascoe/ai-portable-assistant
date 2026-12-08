@@ -462,62 +462,109 @@ export function tokenizeCommandArgv(rawCommand: string): string[] {
   return tokens;
 }
 
-function isDangerousCommandArg(
-  executableName: string,
-  arg: string,
-  canonicalWorkspace: string,
-): string | null {
-  if (arg === '~' || arg.startsWith('~/') || arg.startsWith('~\\')) {
-    return `Refusing home directory reference '${arg}'`;
+function checkPathValueSafety(value: string, canonicalWorkspace: string): string | null {
+  const clean = value.trim();
+  if (!clean) return null;
+  if (clean === '~' || clean.startsWith('~/') || clean.startsWith('~\\')) {
+    return `Refusing home directory reference '${value}'`;
   }
-  const parts = arg.split(/[\\/]/);
+  const parts = clean.split(/[\\/]/);
   if (parts.includes('..')) {
-    return `Refusing parent path traversal in argument '${arg}'`;
+    return `Refusing parent path traversal in argument '${value}'`;
   }
 
   const looksAbsolute =
-    arg.startsWith('/') || arg.startsWith('\\\\') || /^[A-Za-z]:[\\/]/.test(arg);
+    clean.startsWith('/') || clean.startsWith('\\\\') || /^[A-Za-z]:[\\/]/.test(clean);
   if (looksAbsolute) {
-    const resolved = path.resolve(arg);
+    const resolved = path.resolve(clean);
     if (!isInsideCanonicalRoot(canonicalWorkspace, resolved)) {
-      return `Refusing path outside workspace: '${arg}'`;
+      return `Refusing path outside workspace: '${value}'`;
     }
     try {
       if (fs.existsSync(resolved)) {
         const real = fs.realpathSync(resolved);
         if (!isInsideCanonicalRoot(canonicalWorkspace, real)) {
-          return `Refusing symlink path outside workspace: '${arg}'`;
+          return `Refusing symlink path outside workspace: '${value}'`;
         }
       }
     } catch {
-      return `Refusing inaccessible path outside workspace: '${arg}'`;
+      return `Refusing inaccessible path outside workspace: '${value}'`;
+    }
+  }
+  return null;
+}
+
+function isDangerousCommandArg(
+  executableName: string,
+  arg: string,
+  allArgs: string[],
+  canonicalWorkspace: string,
+): string | null {
+  const directIssue = checkPathValueSafety(arg, canonicalWorkspace);
+  if (directIssue) {
+    return directIssue;
+  }
+
+  // Also check `--flag=value` embedded paths so `--git-dir=/etc` or `--out=../x` cannot bypass
+  const eqIdx = arg.indexOf('=');
+  if (eqIdx > 0 && eqIdx < arg.length - 1) {
+    const rhs = arg.slice(eqIdx + 1);
+    const rhsIssue = checkPathValueSafety(rhs, canonicalWorkspace);
+    if (rhsIssue) {
+      return rhsIssue;
     }
   }
 
+  const lower = arg.toLowerCase();
+
   if (executableName === 'git') {
-    const lower = arg.toLowerCase();
     if (
       lower === '-c' ||
-      lower.startsWith('--exec-path') ||
+      lower.startsWith('-c=') ||
+      lower === '--git-dir' ||
+      lower.startsWith('--git-dir=') ||
+      lower === '--work-tree' ||
+      lower.startsWith('--work-tree=') ||
+      lower === '--exec-path' ||
+      lower.startsWith('--exec-path=') ||
+      lower === '--config-env' ||
+      lower.startsWith('--config-env=') ||
       lower.startsWith('--upload-pack') ||
       lower.startsWith('--receive-pack') ||
       lower === '--global' ||
-      lower === '--system'
+      lower === '--system' ||
+      ((lower === '-f' || lower === '--file' || lower.startsWith('--file=')) &&
+        allArgs.some((item) => item.toLowerCase() === 'config'))
     ) {
       return `Refusing restricted git flag '${arg}'`;
     }
   }
 
   if (executableName === 'find') {
-    const lower = arg.toLowerCase();
     if (
       lower === '-exec' ||
       lower === '-execdir' ||
       lower === '-ok' ||
       lower === '-okdir' ||
-      lower === '-delete'
+      lower === '-delete' ||
+      lower === '-fprint' ||
+      lower === '-fprintf' ||
+      lower === '-fprint0' ||
+      lower === '-fls'
     ) {
       return `Refusing restricted find action '${arg}'`;
+    }
+  }
+
+  if (executableName === 'npx') {
+    if (lower === '--yes' || lower === '-y') {
+      return `Refusing auto-install npx flag '${arg}'`;
+    }
+  }
+
+  if (executableName === 'pnpm' || executableName === 'npm' || executableName === 'yarn' || executableName === 'bun') {
+    if (lower === 'dlx' || lower === 'exec' || lower === 'x' || lower === 'create') {
+      return `Refusing remote package execution subcommand '${arg}'`;
     }
   }
 
@@ -563,8 +610,12 @@ export function validateAndParseSafeCommand(
     throw new Error(`Refusing non-allowlisted executable: ${executable}`);
   }
 
+  if (normalizedBin === 'npx' && !args.some((arg) => arg === '--no-install' || arg === '--offline')) {
+    throw new Error('Refusing npx without --no-install or --offline');
+  }
+
   for (const arg of args) {
-    const issue = isDangerousCommandArg(normalizedBin, arg, canonicalWorkspace);
+    const issue = isDangerousCommandArg(normalizedBin, arg, args, canonicalWorkspace);
     if (issue) {
       throw new Error(issue);
     }

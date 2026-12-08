@@ -23,6 +23,7 @@ describe('BridgeServer', () => {
     runner: CopilotRunner,
     secret = TEST_SECRET,
     allowedWorkspaces?: string[],
+    requireAllowedWorkspaces = false,
   ): Promise<{
     server: BridgeServer;
     baseUrl: string;
@@ -33,6 +34,7 @@ describe('BridgeServer', () => {
       secret,
       runner,
       allowedWorkspaces,
+      requireAllowedWorkspaces,
     });
     activeServers.push(server);
     const address = await server.start();
@@ -509,5 +511,36 @@ describe('BridgeServer', () => {
       fs.rmSync(allowedWs, { recursive: true, force: true });
       fs.rmSync(blockedWs, { recursive: true, force: true });
     }
+  });
+
+  it('rejects browser Origin headers (CSRF/DNS-rebinding) and fails closed when requireAllowedWorkspaces has no entries', async () => {
+    const runner: CopilotRunner = {
+      getModelName: async () => 'copilot-gpt-4o',
+      runPrompt: async () => ({ reply: 'ok', proposals: [] }),
+    };
+
+    const { baseUrl } = await startTestServer(runner, TEST_SECRET, [], true);
+
+    const csrfRes = await fetch(`${baseUrl}/bridge/health`, {
+      headers: {
+        'X-Bridge-Secret': TEST_SECRET,
+        Origin: 'https://evil.example',
+      },
+    });
+    expect(csrfRes.status).toBe(403);
+
+    const noWsRes = await fetch(`${baseUrl}/bridge/prompt`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Bridge-Secret': TEST_SECRET,
+      },
+      body: JSON.stringify({
+        session_id: 'sess-no-ws',
+        workspace: '/tmp',
+        prompt: 'hello',
+      }),
+    });
+    expect(noWsRes.status).toBe(403);
   });
 });

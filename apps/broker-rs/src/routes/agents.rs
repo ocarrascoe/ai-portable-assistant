@@ -154,13 +154,18 @@ pub fn router() -> Router<Arc<AppState>> {
 }
 
 pub(crate) fn extract_device_id(headers: &HeaderMap) -> String {
-    headers
+    let raw = headers
         .get(DEVICE_ID_HEADER)
         .and_then(|val| val.to_str().ok())
         .map(str::trim)
-        .filter(|val| !val.is_empty())
-        .unwrap_or("unknown-device")
-        .to_string()
+        .unwrap_or("");
+    let clean: String = raw.chars().filter(|ch| !ch.is_control()).take(64).collect();
+    let trimmed = clean.trim();
+    if trimmed.is_empty() {
+        "unknown-device".to_string()
+    } else {
+        trimmed.to_string()
+    }
 }
 
 pub(crate) fn record_audit(state: &AppState, device_id: &str, action: &str, outcome: &str) {
@@ -191,12 +196,16 @@ pub(crate) fn emit_state_event(
 async fn list_sessions_handler(State(state): State<Arc<AppState>>) -> Response {
     match state.agent_provider.list_sessions().await {
         Ok(mut sessions) => {
-            enrich_sessions_metadata(
-                &mut sessions,
-                &default_antigravity_db_path(),
-                &default_antigravity_brain_dir(),
-                &default_annotations_file_path(),
-            );
+            if state.config.agent_provider == "antigravity"
+                || !state.config.profile.is_enterprise_safe()
+            {
+                enrich_sessions_metadata(
+                    &mut sessions,
+                    &default_antigravity_db_path(),
+                    &default_antigravity_brain_dir(),
+                    &default_annotations_file_path(),
+                );
+            }
             Json(SessionsListResponse { sessions }).into_response()
         }
         Err(err) => err.into_response(),
@@ -532,7 +541,17 @@ async fn fork_session_handler(
     }
 }
 
-async fn list_artifacts_handler(Path(id): Path<String>) -> Response {
+async fn list_artifacts_handler(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Response {
+    if state.config.profile.is_enterprise_safe() && state.config.agent_provider != "antigravity" {
+        return Json(serde_json::json!({
+            "session_id": id,
+            "artifacts": [],
+        }))
+        .into_response();
+    }
     match list_session_artifacts(&default_antigravity_brain_dir(), &id) {
         Ok(artifacts) => Json(serde_json::json!({
             "session_id": id,
@@ -543,7 +562,20 @@ async fn list_artifacts_handler(Path(id): Path<String>) -> Response {
     }
 }
 
-async fn read_artifact_handler(Path((id, name)): Path<(String, String)>) -> Response {
+async fn read_artifact_handler(
+    State(state): State<Arc<AppState>>,
+    Path((id, name)): Path<(String, String)>,
+) -> Response {
+    if state.config.profile.is_enterprise_safe() && state.config.agent_provider != "antigravity" {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "error": "forbidden",
+                "message": "local antigravity artifacts are disabled in enterprise_safe copilot mode",
+            })),
+        )
+            .into_response();
+    }
     match read_session_artifact(&default_antigravity_brain_dir(), &id, &name) {
         Ok(detail) => Json(detail).into_response(),
         Err(err) => err.into_response(),
@@ -633,6 +665,12 @@ async fn get_attachment_handler(Path((id, name)): Path<(String, String)>) -> Res
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, content_type)
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; sandbox",
+        )
+        .header(header::CACHE_CONTROL, "private, no-store")
         .body(Body::from(bytes))
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }

@@ -52,6 +52,7 @@ pub struct SavedAttachment {
 #[must_use]
 pub fn home_dir() -> PathBuf {
     env::var_os("HOME")
+        .or_else(|| env::var_os("USERPROFILE"))
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."))
 }
@@ -1051,9 +1052,26 @@ pub fn save_session_attachment(
     fs::create_dir_all(&session_dir).map_err(|err| {
         AgentError::ProviderFailure(format!("failed to create attachment dir: {err}"))
     })?;
+    #[cfg(unix)]
+    {
+        let _ = fs::set_permissions(attachments_root, fs::Permissions::from_mode(0o700));
+        let _ = fs::set_permissions(&session_dir, fs::Permissions::from_mode(0o700));
+    }
+
+    let canonical_root = fs::canonicalize(attachments_root).map_err(|err| {
+        AgentError::ProviderFailure(format!("failed to resolve attachment root: {err}"))
+    })?;
+    let canonical_session_dir = fs::canonicalize(&session_dir).map_err(|err| {
+        AgentError::ProviderFailure(format!("failed to resolve session attachment dir: {err}"))
+    })?;
+    if !canonical_session_dir.starts_with(&canonical_root) {
+        return Err(AgentError::BadRequest(
+            "invalid session attachment directory".to_string(),
+        ));
+    }
 
     let stored_name = format!("{}.{}", Uuid::new_v4(), ext);
-    let target = session_dir.join(&stored_name);
+    let target = canonical_session_dir.join(&stored_name);
     let mut file = OpenOptions::new()
         .create_new(true)
         .write(true)

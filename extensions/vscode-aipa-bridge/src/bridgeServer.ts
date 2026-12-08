@@ -58,6 +58,7 @@ export interface BridgeServerOptions {
   secret: string;
   runner: CopilotRunner;
   allowedWorkspaces?: string[];
+  requireAllowedWorkspaces?: boolean;
   logger?: (message: string) => void;
 }
 
@@ -77,6 +78,7 @@ interface InternalSession {
 
 const LOOPBACK_HOST = '127.0.0.1';
 const MAX_BODY_BYTES = 1024 * 1024;
+const MAX_SESSIONS = 200;
 
 function isAuthorizedSecret(expected: string, provided: string | string[] | undefined): boolean {
   if (!expected || typeof provided !== 'string' || provided.length === 0) {
@@ -153,6 +155,7 @@ export class BridgeServer {
   private secret: string;
   private readonly runner: CopilotRunner;
   private readonly allowedWorkspaces: string[];
+  private readonly requireAllowedWorkspaces: boolean;
   private readonly logger: (message: string) => void;
   private readonly sessions = new Map<string, InternalSession>();
   private server: Server | null = null;
@@ -164,11 +167,15 @@ export class BridgeServer {
     this.allowedWorkspaces = (options.allowedWorkspaces ?? [])
       .map((entry) => entry.trim())
       .filter(Boolean);
+    this.requireAllowedWorkspaces = options.requireAllowedWorkspaces ?? false;
     this.logger = options.logger ?? (() => undefined);
   }
 
   private assertWorkspacePermitted(workspace: string): void {
     if (this.allowedWorkspaces.length === 0) {
+      if (this.requireAllowedWorkspaces) {
+        throw new HttpError(403, 'No allowedWorkspaces configured on bridge server');
+      }
       return;
     }
     const clean = workspace.trim();
@@ -276,6 +283,11 @@ export class BridgeServer {
 
   private async handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
+      if (req.headers.origin) {
+        sendJson(res, 403, { error: 'forbidden', message: 'Cross-origin browser requests are forbidden' });
+        return;
+      }
+
       const providedSecret = req.headers['x-bridge-secret'];
       if (!isAuthorizedSecret(this.secret, providedSecret)) {
         sendJson(res, 401, { error: 'unauthorized', message: 'Invalid or missing X-Bridge-Secret' });
@@ -356,6 +368,15 @@ export class BridgeServer {
         pending: new Map(),
         updatedAt: new Date().toISOString(),
       };
+      if (this.sessions.size >= MAX_SESSIONS) {
+        const oldestIdle = Array.from(this.sessions.entries()).find(
+          ([, entry]) => entry.status !== 'waiting' && entry.status !== 'running',
+        );
+        const evictKey = oldestIdle?.[0] ?? this.sessions.keys().next().value;
+        if (evictKey) {
+          this.sessions.delete(evictKey);
+        }
+      }
       this.sessions.set(sessionId, session);
     }
 

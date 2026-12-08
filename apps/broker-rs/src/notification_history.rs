@@ -210,16 +210,30 @@ impl NotificationCenterStore {
         token: &str,
         device_name: Option<&str>,
     ) -> Result<usize, AgentError> {
+        const MAX_PUSH_TOKENS: usize = 32;
         let trimmed = token.trim();
-        if trimmed.is_empty() || trimmed.len() > 256 {
+        if trimmed.is_empty() || trimmed.len() > 256 || trimmed.chars().any(char::is_control) {
             return Err(AgentError::BadRequest("invalid push token".to_string()));
         }
-        let label = device_name
+        let label: String = device_name
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .unwrap_or("Mobile")
-            .to_string();
+            .chars()
+            .filter(|ch| !ch.is_control())
+            .take(48)
+            .collect();
+        let label = if label.is_empty() {
+            "Mobile".to_string()
+        } else {
+            label
+        };
         let mut guard = self.inner.write().await;
+        if !guard.tokens.contains_key(trimmed) && guard.tokens.len() >= MAX_PUSH_TOKENS {
+            return Err(AgentError::BadRequest(
+                "maximum registered push tokens reached".to_string(),
+            ));
+        }
         guard.tokens.insert(trimmed.to_string(), label);
         let count = guard.tokens.len();
         let _ = save_json_file(

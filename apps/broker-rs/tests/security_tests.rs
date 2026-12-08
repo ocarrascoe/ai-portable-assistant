@@ -504,3 +504,112 @@ fn apply_env_with_parses_tls_cert_and_key_paths() {
     );
     assert_eq!(cfg.bind_addr, "0.0.0.0:9443");
 }
+
+#[tokio::test]
+async fn enterprise_safe_copilot_blocks_local_artifacts_and_hardens_attachment_headers() {
+    let dir = TempDir::new().expect("create tempdir");
+    let token = "sec-hardening-token";
+    let mut cfg = test_config(
+        SecurityProfile::EnterpriseSafe,
+        dir.path().to_path_buf(),
+        token,
+        dir.path().join("audit.jsonl"),
+    );
+    cfg.agent_provider = "copilot".to_string();
+
+    let app = build_router(Arc::new(AppState::new(cfg)));
+
+    let art_list = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/agents/sessions/sess-1/artifacts")
+                .header("X-Aipa-Token", token)
+                .body(Body::empty())
+                .expect("build artifacts list req"),
+        )
+        .await
+        .expect("artifacts list resp");
+    assert_eq!(art_list.status(), StatusCode::OK);
+    let art_json = serde_json::from_slice::<Value>(
+        &art_list
+            .into_body()
+            .collect()
+            .await
+            .expect("collect")
+            .to_bytes(),
+    )
+    .expect("json");
+    assert_eq!(art_json["artifacts"], Value::Array(Vec::new()));
+
+    let art_read = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/agents/sessions/sess-1/artifacts/PLAN.md")
+                .header("X-Aipa-Token", token)
+                .body(Body::empty())
+                .expect("build artifact read req"),
+        )
+        .await
+        .expect("artifact read resp");
+    assert_eq!(art_read.status(), StatusCode::FORBIDDEN);
+
+    let boundary = "----AipaSecBoundary";
+    let body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"note.txt\"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--{boundary}--\r\n"
+    );
+    let up_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/agents/sessions/sess-sec-att/attachments")
+                .header("X-Aipa-Token", token)
+                .header(
+                    "Content-Type",
+                    format!("multipart/form-data; boundary={boundary}"),
+                )
+                .body(Body::from(body))
+                .expect("build upload"),
+        )
+        .await
+        .expect("upload resp");
+    assert_eq!(up_res.status(), StatusCode::CREATED);
+    let saved: Value = serde_json::from_slice(
+        &up_res
+            .into_body()
+            .collect()
+            .await
+            .expect("collect")
+            .to_bytes(),
+    )
+    .expect("saved json");
+    let url = saved["url"].as_str().expect("attachment url").to_string();
+
+    let dl_res = app
+        .oneshot(
+            Request::builder()
+                .uri(&url)
+                .header("X-Aipa-Token", token)
+                .body(Body::empty())
+                .expect("build download"),
+        )
+        .await
+        .expect("download resp");
+    assert_eq!(dl_res.status(), StatusCode::OK);
+    assert_eq!(
+        dl_res
+            .headers()
+            .get("x-content-type-options")
+            .and_then(|v| v.to_str().ok()),
+        Some("nosniff")
+    );
+    assert_eq!(
+        dl_res
+            .headers()
+            .get("content-security-policy")
+            .and_then(|v| v.to_str().ok()),
+        Some("default-src 'none'; sandbox")
+    );
+}
