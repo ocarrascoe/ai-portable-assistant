@@ -63,8 +63,17 @@ export const PendingInteractionSchema = z.object({
   preview: z.string().nullable().optional(),
   risk_level: z.string(),
   questions: z.array(InteractionQuestionSchema).default([]),
+  approval_nonce: z.string().nullable().optional(),
+  approval_expires_at: z.string().nullable().optional(),
+  action_sha256: z.string().nullable().optional(),
 });
 export type PendingInteraction = z.infer<typeof PendingInteractionSchema>;
+
+export interface ApprovalProofPayload {
+  device_id: string;
+  nonce: string;
+  signature: string;
+}
 
 export const AgentSessionSchema = z.object({
   id: z.string(),
@@ -388,6 +397,7 @@ export interface RespondInteractionInput {
   approved: boolean;
   deny_reason?: string;
   responses?: QuestionAnswerPayload[];
+  approval_proof?: ApprovalProofPayload;
 }
 
 export interface AttachmentUploadInput {
@@ -552,7 +562,7 @@ export interface AipaBrokerClient {
   readonly authHeaders: Record<string, string>;
   checkHealth: () => Promise<HealthResponse>;
   getCapabilities: () => Promise<CapabilitiesResponse>;
-  pairDevice: (deviceName?: string) => Promise<OnboardingPairResponse>;
+  pairDevice: (deviceName?: string, devicePublicKey?: string) => Promise<OnboardingPairResponse>;
   listSessions: () => Promise<AgentSession[]>;
   createSession: (input: CreateSessionInput) => Promise<AgentSession>;
   getTranscript: (sessionId: string, limit?: number, offset?: number) => Promise<TranscriptResponse>;
@@ -665,12 +675,13 @@ export function createAipaClient(
     getCapabilities: () =>
       requestJson('/v1/capabilities', CapabilitiesResponseSchema, { method: 'GET' }),
 
-    pairDevice: (deviceName) =>
+    pairDevice: (deviceName, devicePublicKey) =>
       requestJson('/v1/onboarding/pair', OnboardingPairResponseSchema, {
         method: 'POST',
         body: JSON.stringify({
           device_id: deviceId,
           device_name: deviceName ?? deviceId,
+          ...(devicePublicKey ? { device_public_key: devicePublicKey } : {}),
         }),
       }),
 

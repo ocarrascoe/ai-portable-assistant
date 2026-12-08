@@ -7,6 +7,7 @@ import {
   NodeActionExecutor,
   VscodeCopilotRunner,
   VscodeLmHost,
+  buildDarwinSandboxProfile,
   parseStructuredCopilotResponse,
   resolveWorkspaceTarget,
 } from './copilotAdapter.js';
@@ -300,8 +301,31 @@ describe('resolveWorkspaceTarget and NodeActionExecutor symlink escape preventio
     fs.writeFileSync(outsideTarget, 'secret', 'utf8');
     fs.symlinkSync(outsideTarget, path.join(workspace, 'rel-leak.txt'));
     fs.symlinkSync(path.join(outside, 'dangling.txt'), path.join(workspace, 'rel-dangling.txt'));
+    fs.symlinkSync(outside, path.join(workspace, 'linked-dir'));
     expect(() => validateAndParseSafeCommand(workspace, 'cat rel-leak.txt')).toThrow();
     expect(() => validateAndParseSafeCommand(workspace, 'cat rel-dangling.txt')).toThrow();
+    expect(() => validateAndParseSafeCommand(workspace, 'cat linked-dir/secret.txt')).toThrow();
+    expect(() => validateAndParseSafeCommand(workspace, 'rg -L secret')).toThrow();
+    expect(() => validateAndParseSafeCommand(workspace, 'rg --pre=sh secret')).toThrow();
+    expect(() => validateAndParseSafeCommand(workspace, 'git -C/tmp status')).toThrow();
+    expect(() => validateAndParseSafeCommand(workspace, 'rg -f/etc/passwd foo')).toThrow();
+    await expect(
+      executor.applyFileEdit(workspace, '.git/hooks/pre-commit', '#!/bin/sh\necho pwn'),
+    ).rejects.toThrow();
+
+    // Seatbelt profile denies reading /Users, /Volumes, /tmp by default and only allows workspace
+    const canonicalWs = fs.realpathSync(workspace);
+    const profile = buildDarwinSandboxProfile(canonicalWs);
+    expect(profile).not.toBeNull();
+    expect(profile).toContain('(deny file-read*');
+    expect(profile).toContain('(subpath "/Users")');
+    expect(profile).toContain('(subpath "/Volumes")');
+    expect(profile).toContain(`(subpath "${canonicalWs}")`);
+
+    if (process.platform === 'darwin' && fs.existsSync('/usr/bin/sandbox-exec')) {
+      const okOutput = await executor.runCommand(workspace, 'cat hello.txt');
+      expect(okOutput).toContain('hi');
+    }
 
     // Forbidden .vscode / .git file edits are omitted, while package.json is elevated to high risk
     const protectedParsed = parseStructuredCopilotResponse(

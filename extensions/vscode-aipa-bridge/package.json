@@ -29,7 +29,8 @@
         "aipaBridge.secret": {
           "type": "string",
           "default": "",
-          "description": "Shared secret required in the X-Bridge-Secret HTTP header."
+          "deprecationMessage": "Store the bridge secret in VS Code SecretStorage via 'AIPA Bridge: Set Secret' or AIPA_COPILOT_BRIDGE_SECRET env var instead of plaintext settings.json.",
+          "description": "Legacy plaintext secret fallback. Prefer 'AIPA Bridge: Set Secret' (Keychain SecretStorage) or AIPA_COPILOT_BRIDGE_SECRET."
         },
         "aipaBridge.autoStart": {
           "type": "boolean",
@@ -54,8 +55,13 @@
         },
         "aipaBridge.allowCommandExecution": {
           "type": "boolean",
+          "default": false,
+          "description": "Allow executing strict allowlisted test/read-only commands after mobile approval. Defaults to false (Q&A and file edits only)."
+        },
+        "aipaBridge.requireLocalConfirmation": {
+          "type": "boolean",
           "default": true,
-          "description": "Allow executing strict allowlisted test/read-only commands after mobile approval. Set false for Q&A and file edits only."
+          "description": "Require an explicit local modal confirmation inside VS Code before executing any remotely approved command or file edit."
         }
       }
     },
@@ -71,6 +77,10 @@
       {
         "command": "aipaBridge.status",
         "title": "AIPA Bridge: Show Status"
+      },
+      {
+        "command": "aipaBridge.setSecret",
+        "title": "AIPA Bridge: Set Secret (Keychain)"
       }
     ]
   },

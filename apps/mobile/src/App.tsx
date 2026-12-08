@@ -42,6 +42,7 @@ import { TranscriptModal } from './components/sessions/TranscriptModal';
 import { ThemeAmbientCanvas } from './components/theme/ThemeAmbientCanvas';
 import { ThemePickerModal } from './components/theme/ThemePickerModal';
 import { UnreadGloboStack, type UnreadConversationItem } from './components/UnreadGloboStack';
+import { signPendingInteraction } from './services/approvalSigner';
 import {
   buildCustomizationPrompt,
   resolveActiveCustomModules,
@@ -891,11 +892,15 @@ const AipaMainScreen: React.FC = () => {
         ) => {
           if (!selectedSession) return;
           await withBusyAction(async () => {
+            const approvalProof = approved
+              ? await signPendingInteraction(selectedSession.id, interaction)
+              : null;
             await client?.respondInteraction(selectedSession.id, {
               interaction_id: interaction.id,
               approved,
               deny_reason: denyReason,
               responses,
+              ...(approvalProof ? { approval_proof: approvalProof } : {}),
             });
             await loadTranscriptFor(selectedSession.id, false);
           });
@@ -954,7 +959,18 @@ const AipaMainScreen: React.FC = () => {
         busy={busy}
         onRespondApproval={(sid, iid, approved) =>
           withBusyAction(async () => {
-            await client?.respondInteraction(sid, { interaction_id: iid, approved });
+            const matched = pendingApprovals.find(
+              (item) => item.session.id === sid && item.interaction.id === iid,
+            );
+            const approvalProof =
+              approved && matched
+                ? await signPendingInteraction(sid, matched.interaction)
+                : null;
+            await client?.respondInteraction(sid, {
+              interaction_id: iid,
+              approved,
+              ...(approvalProof ? { approval_proof: approvalProof } : {}),
+            });
           })
         }
         onOpenConversation={openConversationById}

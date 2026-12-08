@@ -387,6 +387,18 @@ async fn pending_approval_gate_pauses_in_waiting_and_requires_explicit_approval(
         .as_str()
         .expect("interaction id")
         .to_string();
+    let approval_nonce = pending[0]["approval_nonce"]
+        .as_str()
+        .expect("approval nonce")
+        .to_string();
+    let approval_expires_at = pending[0]["approval_expires_at"]
+        .as_str()
+        .expect("approval expires_at")
+        .to_string();
+    let action_sha256 = pending[0]["action_sha256"]
+        .as_str()
+        .expect("action sha256")
+        .to_string();
     assert!(bridge_state.respond_calls.lock().expect("lock").is_empty());
 
     // Attempting to send another message while waiting is blocked
@@ -407,8 +419,8 @@ async fn pending_approval_gate_pauses_in_waiting_and_requires_explicit_approval(
         .expect("blocked res");
     assert_eq!(blocked_res.status(), StatusCode::BAD_REQUEST);
 
-    // Explicit approval via /interactions/respond forwards with X-Bridge-Secret and audits
-    let respond_res = app
+    // Bearer-token-only approval without cryptographic proof MUST be rejected with 403
+    let unsigned_res = app
         .clone()
         .oneshot(
             Request::builder()
@@ -426,11 +438,149 @@ async fn pending_approval_gate_pauses_in_waiting_and_requires_explicit_approval(
                     })
                     .to_string(),
                 ))
+                .expect("unsigned req"),
+        )
+        .await
+        .expect("unsigned res");
+    assert_eq!(unsigned_res.status(), StatusCode::FORBIDDEN);
+    assert!(bridge_state.respond_calls.lock().expect("lock").is_empty());
+
+    // Pair device with an Ed25519 public key
+    use base64::Engine as _;
+    use ring::rand::SystemRandom;
+    use ring::signature::{Ed25519KeyPair, KeyPair as _};
+
+    let rng = SystemRandom::new();
+    let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).expect("generate ed25519");
+    let keypair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).expect("parse ed25519");
+    let pubkey_b64 =
+        base64::engine::general_purpose::STANDARD.encode(keypair.public_key().as_ref());
+
+    let pair_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/onboarding/pair")
+                .header("X-Aipa-Token", token)
+                .header("X-Device-Id", "iphone-qa")
+                .header("Content-Type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "device_id": "iphone-qa",
+                        "device_public_key": pubkey_b64
+                    })
+                    .to_string(),
+                ))
+                .expect("pair req"),
+        )
+        .await
+        .expect("pair res");
+    assert_eq!(pair_res.status(), StatusCode::OK);
+    let pair_json = json_body(pair_res).await;
+    assert_eq!(pair_json["device_key_registered"], true);
+
+    // Forged signature is rejected with 403
+    let forged_sig_b64 = base64::engine::general_purpose::STANDARD.encode([0u8; 64]);
+    let forged_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!(
+                    "/v1/agents/sessions/{session_id}/interactions/respond"
+                ))
+                .header("X-Aipa-Token", token)
+                .header("X-Device-Id", "iphone-qa")
+                .header("Content-Type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "interaction_id": interaction_id,
+                        "approved": true,
+                        "approval_proof": {
+                            "device_id": "iphone-qa",
+                            "nonce": approval_nonce,
+                            "signature": forged_sig_b64
+                        }
+                    })
+                    .to_string(),
+                ))
+                .expect("forged req"),
+        )
+        .await
+        .expect("forged res");
+    assert_eq!(forged_res.status(), StatusCode::FORBIDDEN);
+    assert!(bridge_state.respond_calls.lock().expect("lock").is_empty());
+
+    // Valid Ed25519 signature over canonical approval payload succeeds and consumes nonce
+    let canonical_msg = aipa_broker::approval_auth::canonical_approval_message(
+        &session_id,
+        &interaction_id,
+        &action_sha256,
+        &approval_nonce,
+        &approval_expires_at,
+    );
+    let sig_b64 = base64::engine::general_purpose::STANDARD
+        .encode(keypair.sign(canonical_msg.as_bytes()).as_ref());
+
+    let respond_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!(
+                    "/v1/agents/sessions/{session_id}/interactions/respond"
+                ))
+                .header("X-Aipa-Token", token)
+                .header("X-Device-Id", "spoofed-header")
+                .header("Content-Type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "interaction_id": interaction_id,
+                        "approved": true,
+                        "approval_proof": {
+                            "device_id": "iphone-qa",
+                            "nonce": approval_nonce,
+                            "signature": sig_b64
+                        }
+                    })
+                    .to_string(),
+                ))
                 .expect("respond req"),
         )
         .await
         .expect("respond res");
     assert_eq!(respond_res.status(), StatusCode::OK);
+
+    // Replaying the same signed proof fails because the single-use nonce was consumed
+    let replay_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!(
+                    "/v1/agents/sessions/{session_id}/interactions/respond"
+                ))
+                .header("X-Aipa-Token", token)
+                .header("X-Device-Id", "iphone-qa")
+                .header("Content-Type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "interaction_id": interaction_id,
+                        "approved": true,
+                        "approval_proof": {
+                            "device_id": "iphone-qa",
+                            "nonce": approval_nonce,
+                            "signature": sig_b64
+                        }
+                    })
+                    .to_string(),
+                ))
+                .expect("replay req"),
+        )
+        .await
+        .expect("replay res");
+    assert_eq!(replay_res.status(), StatusCode::FORBIDDEN);
     let respond_json = json_body(respond_res).await;
     assert_eq!(respond_json["ok"], true);
     assert_eq!(respond_json["status"], "idle");

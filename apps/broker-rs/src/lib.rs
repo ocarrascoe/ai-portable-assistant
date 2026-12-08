@@ -1,3 +1,4 @@
+pub mod approval_auth;
 pub mod config;
 pub mod extensions;
 pub mod notification_history;
@@ -25,6 +26,7 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
+use crate::approval_auth::ApprovalAuthority;
 use crate::config::{BrokerConfig, SecurityProfile};
 use crate::extensions::{ExtensionModule, default_extensions, permitted_extensions};
 use crate::notification_history::NotificationCenterStore;
@@ -44,6 +46,8 @@ pub struct AppState {
     pub state_tx: broadcast::Sender<StateStreamEvent>,
     pub extensions: Vec<Arc<dyn ExtensionModule>>,
     pub notification_store: Arc<NotificationCenterStore>,
+    pub approval_authority: Arc<ApprovalAuthority>,
+    pub auth_rate_limiter: Arc<security::AuthRateLimiter>,
     pub started_at: Instant,
 }
 
@@ -104,6 +108,8 @@ impl AppState {
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         let notification_store = Arc::new(NotificationCenterStore::new(state_dir));
+        let approval_authority = Arc::new(ApprovalAuthority::new(state_dir));
+        let auth_rate_limiter = Arc::new(security::AuthRateLimiter::default());
         Self {
             config,
             agent_provider,
@@ -111,6 +117,8 @@ impl AppState {
             state_tx,
             extensions,
             notification_store,
+            approval_authority,
+            auth_rate_limiter,
             started_at: Instant::now(),
         }
     }
@@ -135,6 +143,8 @@ pub struct CapabilitiesFeatures {
     pub voice: bool,
     pub trackers: bool,
     pub enterprise_safe: bool,
+    #[serde(default)]
+    pub approval_signing_required: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -154,12 +164,15 @@ pub struct OnboardingPairRequest {
     pub device_id: Option<String>,
     #[serde(default)]
     pub device_name: Option<String>,
+    #[serde(default)]
+    pub device_public_key: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct OnboardingPairResponse {
     pub paired: bool,
     pub device_id: String,
+    pub device_key_registered: bool,
     pub profile: SecurityProfile,
     pub agent_provider: String,
     pub tracker_provider: String,
@@ -220,7 +233,9 @@ async fn onboarding_pair_handler(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     payload: Option<Json<OnboardingPairRequest>>,
-) -> Json<OnboardingPairResponse> {
+) -> axum::response::Response {
+    use axum::response::IntoResponse as _;
+
     let header_device_id = extract_device_id(&headers);
     let body_device_id = payload
         .as_ref()
@@ -236,6 +251,24 @@ async fn onboarding_pair_handler(
         header_device_id
     };
 
+    let mut device_key_registered = false;
+    if let Some(pubkey) = payload
+        .as_ref()
+        .and_then(|Json(req)| req.device_public_key.as_deref())
+        .map(str::trim)
+        .filter(|val| !val.is_empty())
+    {
+        if let Err(err) = state
+            .approval_authority
+            .register_device(&device_id, pubkey)
+            .await
+        {
+            record_audit(&state, &device_id, "onboarding_pair", "invalid_public_key");
+            return err.into_response();
+        }
+        device_key_registered = true;
+    }
+
     record_audit(&state, &device_id, "onboarding_pair", "paired");
 
     let cfg = &state.config;
@@ -244,6 +277,7 @@ async fn onboarding_pair_handler(
     Json(OnboardingPairResponse {
         paired: true,
         device_id,
+        device_key_registered,
         profile: cfg.profile,
         agent_provider: cfg.agent_provider.clone(),
         tracker_provider: cfg.tracker_provider.clone(),
@@ -251,6 +285,7 @@ async fn onboarding_pair_handler(
         features: build_capabilities_features(cfg),
         paired_at: Utc::now().to_rfc3339(),
     })
+    .into_response()
 }
 
 fn build_capabilities_features(cfg: &BrokerConfig) -> CapabilitiesFeatures {
@@ -258,6 +293,7 @@ fn build_capabilities_features(cfg: &BrokerConfig) -> CapabilitiesFeatures {
         voice: true,
         trackers: cfg.trackers_enabled(),
         enterprise_safe: cfg.profile.is_enterprise_safe(),
+        approval_signing_required: cfg.profile.is_enterprise_safe(),
     }
 }
 

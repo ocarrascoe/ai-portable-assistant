@@ -59,6 +59,7 @@ export interface BridgeServerOptions {
   runner: CopilotRunner;
   allowedWorkspaces?: string[];
   requireAllowedWorkspaces?: boolean;
+  confirmLocalAction?: (interaction: PendingInteraction, workspace: string) => Promise<boolean>;
   logger?: (message: string) => void;
 }
 
@@ -156,6 +157,10 @@ export class BridgeServer {
   private readonly runner: CopilotRunner;
   private readonly allowedWorkspaces: string[];
   private readonly requireAllowedWorkspaces: boolean;
+  private readonly confirmLocalAction?: (
+    interaction: PendingInteraction,
+    workspace: string,
+  ) => Promise<boolean>;
   private readonly logger: (message: string) => void;
   private readonly sessions = new Map<string, InternalSession>();
   private server: Server | null = null;
@@ -168,6 +173,7 @@ export class BridgeServer {
       .map((entry) => entry.trim())
       .filter(Boolean);
     this.requireAllowedWorkspaces = options.requireAllowedWorkspaces ?? false;
+    this.confirmLocalAction = options.confirmLocalAction;
     this.logger = options.logger ?? (() => undefined);
   }
 
@@ -460,6 +466,21 @@ export class BridgeServer {
 
     if (approved) {
       this.assertWorkspacePermitted(session.workspace);
+      if (this.confirmLocalAction) {
+        const locallyApproved = await this.confirmLocalAction(queued.meta, session.workspace);
+        if (!locallyApproved) {
+          ok = false;
+          reply = `Denied locally in VS Code: ${queued.meta.title}`;
+          if (session.pending.size > 0) {
+            session.status = 'waiting';
+          } else {
+            session.status = 'idle';
+          }
+          session.updatedAt = new Date().toISOString();
+          sendJson(res, 200, { ok, status: session.status, reply });
+          return;
+        }
+      }
       try {
         const output = await queued.execute();
         reply =

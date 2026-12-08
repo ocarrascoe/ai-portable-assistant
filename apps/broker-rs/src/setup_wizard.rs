@@ -217,7 +217,7 @@ pub fn write_setup_bundle(
 
     let config_path = output_dir.join("aipa.toml");
     let toml_content = toml::to_string_pretty(&config)?;
-    fs::write(&config_path, toml_content)?;
+    write_secret_file(&config_path, &toml_content)?;
 
     let env_path = output_dir.join(".env");
     let env_content = build_env_content(
@@ -595,7 +595,9 @@ fn generate_lan_tls_pair(
             "-addext",
             &san_ext,
             "-addext",
-            "basicConstraints=critical,CA:TRUE",
+            "basicConstraints=critical,CA:FALSE",
+            "-addext",
+            "keyUsage=critical,digitalSignature,keyEncipherment",
             "-addext",
             "extendedKeyUsage=serverAuth",
         ])

@@ -4,22 +4,30 @@ import { NodeActionExecutor, VscodeCopilotRunner, createVscodeLmHost } from './c
 
 let activeServer: BridgeServer | null = null;
 let outputChannel: vscode.OutputChannel | null = null;
+let extensionSecrets: vscode.SecretStorage | null = null;
+
+const SECRET_STORAGE_KEY = 'aipaBridge.secret';
 
 interface BridgeConfig {
   port: number;
   secret: string;
+  usedLegacyPlaintextSecret: boolean;
   autoStart: boolean;
   allowedWorkspaces: string[];
   allowedCommands: string[];
   allowCommandExecution: boolean;
+  requireLocalConfirmation: boolean;
 }
 
-function readBridgeConfig(): BridgeConfig {
+async function readBridgeConfig(): Promise<BridgeConfig> {
   const cfg = vscode.workspace.getConfiguration('aipaBridge');
   const rawPort = cfg.get<number>('port', 8766);
   const port = Number.isInteger(rawPort) && rawPort >= 1024 && rawPort <= 65535 ? rawPort : 8766;
-  const configuredSecret = cfg.get<string>('secret', '').trim();
+  const storedSecret = ((await extensionSecrets?.get(SECRET_STORAGE_KEY)) ?? '').trim();
   const envSecret = (process.env.AIPA_COPILOT_BRIDGE_SECRET ?? '').trim();
+  const legacySettingSecret = cfg.get<string>('secret', '').trim();
+  const secret = storedSecret || envSecret || legacySettingSecret;
+  const usedLegacyPlaintextSecret = !storedSecret && !envSecret && legacySettingSecret.length > 0;
   const autoStart = cfg.get<boolean>('autoStart', true);
   const configuredWorkspaces = cfg
     .get<string[]>('allowedWorkspaces', [])
@@ -34,15 +42,18 @@ function readBridgeConfig(): BridgeConfig {
     .get<string[]>('allowedCommands', [])
     .map((entry) => entry.trim())
     .filter(Boolean);
-  const allowCommandExecution = cfg.get<boolean>('allowCommandExecution', true);
+  const allowCommandExecution = cfg.get<boolean>('allowCommandExecution', false);
+  const requireLocalConfirmation = cfg.get<boolean>('requireLocalConfirmation', true);
 
   return {
     port,
-    secret: configuredSecret || envSecret,
+    secret,
+    usedLegacyPlaintextSecret,
     autoStart,
     allowedWorkspaces,
     allowedCommands,
     allowCommandExecution,
+    requireLocalConfirmation,
   };
 }
 
@@ -59,15 +70,20 @@ async function startBridge(): Promise<void> {
     return;
   }
 
-  const config = readBridgeConfig();
+  const config = await readBridgeConfig();
   if (!config.secret) {
     logLine(
-      'Cannot start AIPA Copilot Bridge: configure aipaBridge.secret or AIPA_COPILOT_BRIDGE_SECRET.',
+      'Cannot start AIPA Copilot Bridge: set secret via "AIPA Bridge: Set Secret (Keychain)" or AIPA_COPILOT_BRIDGE_SECRET.',
     );
     void vscode.window.showWarningMessage(
-      'AIPA Copilot Bridge requires aipaBridge.secret to be configured before starting.',
+      'AIPA Copilot Bridge requires a bridge secret in VS Code SecretStorage or AIPA_COPILOT_BRIDGE_SECRET.',
     );
     return;
+  }
+  if (config.usedLegacyPlaintextSecret) {
+    logLine(
+      'Warning: aipaBridge.secret is configured in plaintext settings.json. Run "AIPA Bridge: Set Secret (Keychain)" to migrate to SecretStorage.',
+    );
   }
 
   if (config.allowedWorkspaces.length === 0) {
@@ -92,6 +108,18 @@ async function startBridge(): Promise<void> {
     runner,
     allowedWorkspaces: config.allowedWorkspaces,
     requireAllowedWorkspaces: true,
+    confirmLocalAction: config.requireLocalConfirmation
+      ? async (interaction, workspace) => {
+          const detail =
+            interaction.command || interaction.file_path || interaction.title;
+          const choice = await vscode.window.showWarningMessage(
+            `AIPA remote approval request (${interaction.kind}, risk=${interaction.risk_level}) in ${workspace}: ${detail}`,
+            { modal: true },
+            'Approve',
+          );
+          return choice === 'Approve';
+        }
+      : undefined,
     logger: logLine,
   });
 
@@ -110,10 +138,28 @@ async function stopBridge(): Promise<void> {
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
+  extensionSecrets = context.secrets;
   outputChannel = vscode.window.createOutputChannel('AIPA Copilot Bridge');
   context.subscriptions.push(outputChannel);
 
   context.subscriptions.push(
+    vscode.commands.registerCommand('aipaBridge.setSecret', async () => {
+      const value = await vscode.window.showInputBox({
+        prompt: 'Enter the AIPA Copilot Bridge secret (stored securely in OS Keychain)',
+        password: true,
+        ignoreFocusOut: true,
+      });
+      if (!value || !value.trim()) {
+        return;
+      }
+      await context.secrets.store(SECRET_STORAGE_KEY, value.trim());
+      logLine('Bridge secret stored in VS Code SecretStorage.');
+      if (activeServer?.isRunning()) {
+        activeServer.updateSecret(value.trim());
+      } else {
+        await startBridge();
+      }
+    }),
     vscode.commands.registerCommand('aipaBridge.start', async () => {
       try {
         await startBridge();
@@ -141,7 +187,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         if (activeServer?.isRunning()) {
           await stopBridge();
         }
-        const updated = readBridgeConfig();
+        const updated = await readBridgeConfig();
         if (updated.autoStart && updated.secret) {
           await startBridge();
         }
@@ -155,7 +201,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
   );
 
-  const initialConfig = readBridgeConfig();
+  const initialConfig = await readBridgeConfig();
   if (initialConfig.autoStart && initialConfig.secret) {
     try {
       await startBridge();

@@ -11,6 +11,8 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::approval_auth::ApprovalProof;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionStatus {
@@ -55,6 +57,12 @@ pub struct PendingInteraction {
     pub risk_level: String,
     #[serde(default)]
     pub questions: Vec<InteractionQuestion>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_nonce: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_expires_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,6 +147,8 @@ pub struct RespondInteractionRequest {
     pub deny_reason: Option<String>,
     #[serde(default)]
     pub responses: Option<Vec<serde_json::Value>>,
+    #[serde(default)]
+    pub approval_proof: Option<ApprovalProof>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

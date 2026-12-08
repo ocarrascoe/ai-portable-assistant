@@ -1273,6 +1273,9 @@ fn normalize_waiting_step(
                 preview: cmd.clone(),
                 risk_level: risk.to_string(),
                 questions: Vec::new(),
+                approval_nonce: None,
+                approval_expires_at: None,
+                action_sha256: None,
             },
             CachedInteraction {
                 kind: "run_command".to_string(),
@@ -1308,6 +1311,9 @@ fn normalize_waiting_step(
                 preview: None,
                 risk_level: risk.to_string(),
                 questions: Vec::new(),
+                approval_nonce: None,
+                approval_expires_at: None,
+                action_sha256: None,
             },
             CachedInteraction {
                 kind: "permission".to_string(),
@@ -1347,6 +1353,9 @@ fn normalize_waiting_step(
                 preview: None,
                 risk_level: "normal".to_string(),
                 questions: public_questions,
+                approval_nonce: None,
+                approval_expires_at: None,
+                action_sha256: None,
             },
             CachedInteraction {
                 kind: "ask_question".to_string(),
@@ -1374,6 +1383,9 @@ fn normalize_waiting_step(
                     preview: None,
                     risk_level: "high".to_string(),
                     questions: Vec::new(),
+                    approval_nonce: None,
+                    approval_expires_at: None,
+                    action_sha256: None,
                 },
                 CachedInteraction {
                     kind: "deploy".to_string(),
@@ -1406,6 +1418,9 @@ fn normalize_waiting_step(
                         preview: None,
                         risk_level: risk.to_string(),
                         questions: Vec::new(),
+                        approval_nonce: None,
+                        approval_expires_at: None,
+                        action_sha256: None,
                     },
                     CachedInteraction {
                         kind: kind.to_string(),
@@ -1433,6 +1448,9 @@ fn normalize_waiting_step(
             preview: None,
             risk_level: "normal".to_string(),
             questions: Vec::new(),
+            approval_nonce: None,
+            approval_expires_at: None,
+            action_sha256: None,
         },
         CachedInteraction {
             kind: "confirm".to_string(),

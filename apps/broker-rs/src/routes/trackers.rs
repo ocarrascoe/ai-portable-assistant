@@ -138,7 +138,11 @@ async fn dispatch_item_handler(
 
     if let Some(sid) = session_id {
         match state.agent_provider.send_message(&sid, prompt).await {
-            Ok(res) => {
+            Ok(mut res) => {
+                state
+                    .approval_authority
+                    .enrich_session_challenges(&mut res.session)
+                    .await;
                 emit_state_event(&state, "session_updated", &res.session, "Task dispatched");
                 record_audit(
                     &state,
@@ -172,7 +176,11 @@ async fn dispatch_item_handler(
             model: None,
         };
         match state.agent_provider.create_session(req).await {
-            Ok(session) => {
+            Ok(mut session) => {
+                state
+                    .approval_authority
+                    .enrich_session_challenges(&mut session)
+                    .await;
                 emit_state_event(&state, "session_updated", &session, "Task dispatched");
                 record_audit(
                     &state,

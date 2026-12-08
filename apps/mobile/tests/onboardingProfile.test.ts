@@ -500,4 +500,37 @@ describe('routine Watch sync payload preservation', () => {
     expect(interactionRequiresBiometric({ kind: 'confirm', risk_level: 'high' })).toBe(true);
     expect(interactionRequiresBiometric({ kind: 'ask_question', risk_level: 'normal' })).toBe(false);
   });
+
+  it('generates Ed25519 approval proofs and rejects tampered challenges', async () => {
+    const {
+      generateApprovalKeyPair,
+      signApprovalChallengeWithKey,
+      verifyApprovalProof,
+    } = await import('../src/services/approvalSigner');
+
+    const keys = generateApprovalKeyPair();
+    const interaction = {
+      id: 'int-42',
+      approval_nonce: 'deadbeef0123456789',
+      approval_expires_at: '2026-12-09T00:00:00Z',
+      action_sha256: 'abc123def456',
+    };
+
+    const proof = signApprovalChallengeWithKey(
+      keys.privateKeyB64,
+      'iphone-test',
+      'sess-99',
+      interaction,
+    );
+    expect(proof).not.toBeNull();
+    expect(verifyApprovalProof(keys.publicKeyB64, 'sess-99', interaction, proof!)).toBe(true);
+    expect(
+      verifyApprovalProof(
+        keys.publicKeyB64,
+        'sess-99',
+        { ...interaction, action_sha256: 'tampered-hash' },
+        proof!,
+      ),
+    ).toBe(false);
+  });
 });

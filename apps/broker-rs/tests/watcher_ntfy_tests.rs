@@ -284,6 +284,9 @@ async fn initial_poll_seeds_state_without_sending_pushes() {
                 preview: Some("cargo test".to_string()),
                 risk_level: "medium".to_string(),
                 questions: Vec::new(),
+                approval_nonce: None,
+                approval_expires_at: None,
+                action_sha256: None,
             }],
         ),
         sample_session(
@@ -548,6 +551,9 @@ async fn waiting_interaction_sends_priority_5_once_until_cleared() {
         preview: Some("cargo test".to_string()),
         risk_level: "high".to_string(),
         questions: Vec::new(),
+        approval_nonce: None,
+        approval_expires_at: None,
+        action_sha256: None,
     };
     provider.set_sessions(vec![sample_session(
         "sess-w",

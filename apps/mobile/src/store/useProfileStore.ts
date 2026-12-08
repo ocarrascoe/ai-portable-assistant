@@ -190,9 +190,11 @@ const memoryStorageAdapter: ProfilePersistenceAdapter = {
 export async function defaultBrokerVerifier(
   candidate: CandidateProfileInput,
 ): Promise<Pick<CapabilitiesResponse, 'profile' | 'agent_provider' | 'tracker_provider'>> {
-  const client = createAipaClient(candidate.brokerUrl, candidate.token);
+  const { getOrCreateDeviceApprovalIdentity } = await import('../services/approvalSigner');
+  const identity = await getOrCreateDeviceApprovalIdentity();
+  const client = createAipaClient(candidate.brokerUrl, candidate.token, identity.deviceId);
   await client.checkHealth();
-  const pairRes = await client.pairDevice();
+  const pairRes = await client.pairDevice(identity.deviceId, identity.publicKeyB64);
   return {
     profile: pairRes.profile,
     agent_provider: pairRes.agent_provider,
@@ -514,7 +516,9 @@ const secureStorePersistence: ProfilePersistenceAdapter = {
   save: async (snapshot) => {
     try {
       const SecureStore = await import('expo-secure-store');
-      await SecureStore.setItemAsync(SECURE_STORE_KEY, JSON.stringify(snapshot));
+      await SecureStore.setItemAsync(SECURE_STORE_KEY, JSON.stringify(snapshot), {
+        keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+      });
     } catch {
       // Ignore persistence write error in non-native environments.
     }

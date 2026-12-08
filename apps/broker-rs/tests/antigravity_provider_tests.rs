@@ -457,6 +457,7 @@ async fn create_send_stop_and_respond_interaction_emit_exact_rpcs_and_headers() 
                 approved: true,
                 deny_reason: None,
                 responses: None,
+                approval_proof: None,
             },
         )
         .await
@@ -678,6 +679,7 @@ async fn respond_interaction_handles_permission_ask_question_deploy_and_numeric_
                 approved: false,
                 deny_reason: Some("outside repo".to_string()),
                 responses: None,
+                approval_proof: None,
             },
         )
         .await
@@ -692,6 +694,7 @@ async fn respond_interaction_handles_permission_ask_question_deploy_and_numeric_
                 approved: true,
                 deny_reason: Some("Staging".to_string()),
                 responses: None,
+                approval_proof: None,
             },
         )
         .await
@@ -706,6 +709,7 @@ async fn respond_interaction_handles_permission_ask_question_deploy_and_numeric_
                 approved: true,
                 deny_reason: None,
                 responses: None,
+                approval_proof: None,
             },
         )
         .await

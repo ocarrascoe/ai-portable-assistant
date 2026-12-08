@@ -150,6 +150,7 @@ export interface ActionExecutorOptions {
   allowedWorkspaces?: string[];
   allowedCommands?: string[];
   allowCommandExecution?: boolean;
+  allowUnsandboxedCommands?: boolean;
 }
 
 export interface ActionExecutor {
@@ -618,24 +619,53 @@ function checkPathValueSafety(value: string, canonicalWorkspace: string): string
     } catch {
       return `Refusing inaccessible path outside workspace: '${value}'`;
     }
-  } else if (!clean.startsWith('-')) {
+  } else if (clean.startsWith('-')) {
+    // Reject short flags with attached path segments like `-f/etc/passwd` or `-C/tmp`
+    // (long `--flag=value` forms are validated on their RHS by `isDangerousCommandArg`).
+    if (!clean.includes('=') && (clean.includes('/') || clean.includes('\\') || clean.includes('~'))) {
+      return `Refusing flag with embedded path '${value}'`;
+    }
+  } else {
     const candidate = path.resolve(canonicalWorkspace, clean);
     try {
-      const stat = fs.lstatSync(candidate);
-      if (stat.isSymbolicLink()) {
-        let realTarget: string;
-        try {
-          realTarget = fs.realpathSync(candidate);
-        } catch {
-          return `Refusing dangling symlink argument '${value}'`;
-        }
-        if (!isInsideCanonicalRoot(canonicalWorkspace, realTarget)) {
-          return `Refusing symlink path outside workspace: '${value}'`;
-        }
+      fs.lstatSync(candidate);
+      let realTarget: string;
+      try {
+        realTarget = fs.realpathSync(candidate);
+      } catch {
+        return `Refusing dangling symlink argument '${value}'`;
+      }
+      if (!isInsideCanonicalRoot(canonicalWorkspace, realTarget)) {
+        return `Refusing symlink path outside workspace: '${value}'`;
       }
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
         return `Refusing inaccessible path argument: '${value}'`;
+      }
+      let cursor = path.dirname(candidate);
+      while (true) {
+        try {
+          fs.lstatSync(cursor);
+          let realAncestor: string;
+          try {
+            realAncestor = fs.realpathSync(cursor);
+          } catch {
+            return `Refusing dangling symlink ancestor in argument '${value}'`;
+          }
+          if (!isInsideCanonicalRoot(canonicalWorkspace, realAncestor)) {
+            return `Refusing symlink ancestor outside workspace: '${value}'`;
+          }
+          break;
+        } catch (ancestorErr) {
+          if ((ancestorErr as NodeJS.ErrnoException).code !== 'ENOENT') {
+            return `Refusing inaccessible path ancestor: '${value}'`;
+          }
+          const parent = path.dirname(cursor);
+          if (parent === cursor) {
+            break;
+          }
+          cursor = parent;
+        }
       }
     }
   }
@@ -669,6 +699,8 @@ function isDangerousCommandArg(
     if (
       lower === '-c' ||
       lower.startsWith('-c=') ||
+      arg === '-C' ||
+      arg.startsWith('-C') ||
       lower === '--git-dir' ||
       lower.startsWith('--git-dir=') ||
       lower === '--work-tree' ||
@@ -685,6 +717,19 @@ function isDangerousCommandArg(
         allArgs.some((item) => item.toLowerCase() === 'config'))
     ) {
       return `Refusing restricted git flag '${arg}'`;
+    }
+  }
+
+  if (executableName === 'rg') {
+    if (
+      arg === '-L' ||
+      lower === '--follow' ||
+      lower === '--pre' ||
+      lower.startsWith('--pre=') ||
+      lower === '--pre-glob' ||
+      lower.startsWith('--pre-glob=')
+    ) {
+      return `Refusing restricted rg flag '${arg}'`;
     }
   }
 
@@ -849,33 +894,63 @@ function resolveExecutableOnPath(executable: string): string {
   return executable;
 }
 
-function buildDarwinSandboxProfile(canonicalWorkspace: string): string | null {
+export function buildDarwinSandboxProfile(canonicalWorkspace: string): string | null {
   if (!isSafeSeatbeltLiteral(canonicalWorkspace)) {
     return null;
   }
   const home = (process.env.HOME ?? '').trim();
-  const deniedReads: string[] = [];
+  const deniedReadSubpaths = [
+    '/Users',
+    '/Volumes',
+    '/private/tmp',
+    '/tmp',
+    '/private/var/tmp',
+    '/private/etc/ssh',
+  ];
+  const metadataSubpaths = ['/Users', '/private/tmp', '/tmp', '/private/var/tmp'];
+  const allowedReadSubpaths = [canonicalWorkspace];
+
   if (home && isSafeSeatbeltLiteral(home)) {
-    for (const rel of ['.ssh', '.aws', '.gnupg', '.kube', '.aipa', '.config/gh', '.netrc']) {
-      deniedReads.push(`  (subpath "${path.join(home, rel)}")`);
+    if (!home.startsWith('/Users/')) {
+      deniedReadSubpaths.push(home);
+      metadataSubpaths.push(home);
+    }
+    const safeToolchainSubdirs = [
+      '.rustup',
+      '.cargo/bin',
+      '.nvm/versions',
+      '.fnm',
+      '.volta',
+      'Library/pnpm',
+    ];
+    for (const rel of safeToolchainSubdirs) {
+      const candidate = path.join(home, rel);
+      if (isSafeSeatbeltLiteral(candidate) && fs.existsSync(candidate)) {
+        allowedReadSubpaths.push(candidate);
+      }
     }
   }
 
-  const readDenyBlock =
-    deniedReads.length > 0 ? `(deny file-read*\n${deniedReads.join('\n')})` : '';
-  return [
+  const lines = [
     '(version 1)',
     '(allow default)',
     '(deny network-outbound)',
-    readDenyBlock,
+    '(deny file-read*',
+    ...deniedReadSubpaths.map((p) => `  (subpath "${p}")`),
+    ')',
+    '(allow file-read-metadata',
+    ...metadataSubpaths.map((p) => `  (subpath "${p}")`),
+    ')',
+    '(allow file-read*',
+    ...allowedReadSubpaths.map((p) => `  (subpath "${p}")`),
+    ')',
     '(deny file-write*)',
     '(allow file-write*',
     `  (subpath "${canonicalWorkspace}")`,
     '  (subpath "/private/var/folders")',
     '  (literal "/dev/null"))',
-  ]
-    .filter(Boolean)
-    .join('\n');
+  ];
+  return lines.join('\n');
 }
 
 function buildSanitizedExecEnv(): NodeJS.ProcessEnv {
@@ -909,6 +984,10 @@ export class NodeActionExecutor implements ActionExecutor {
       }
       spawnBin = '/usr/bin/sandbox-exec';
       spawnArgs = ['-p', profile, resolveExecutableOnPath(executable), ...args];
+    } else if (this.options?.allowUnsandboxedCommands !== true) {
+      throw new Error(
+        'Refusing remote command execution: OS-level read/write sandbox is unavailable on this platform',
+      );
     }
 
     const { stdout, stderr } = await execFileAsync(spawnBin, spawnArgs, {
@@ -926,6 +1005,9 @@ export class NodeActionExecutor implements ActionExecutor {
     const safeRelPath = resolveWorkspaceTarget(workspace, filePath);
     if (!safeRelPath) {
       throw new Error(`Refusing file edit outside workspace: ${filePath}`);
+    }
+    if (isForbiddenEditTarget(safeRelPath)) {
+      throw new Error(`Refusing file edit to protected directory: ${safeRelPath}`);
     }
     const canonicalBase = fs.realpathSync(path.resolve(workspace.trim()));
     if (!isWorkspacePermittedByAllowlist(canonicalBase, this.options?.allowedWorkspaces)) {

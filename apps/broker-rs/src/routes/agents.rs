@@ -18,6 +18,7 @@ use tokio_stream::wrappers::BroadcastStream;
 use tracing::warn;
 
 use crate::AppState;
+use crate::approval_auth::ApprovalAuthError;
 use crate::notifications::format_notification_message;
 use crate::providers::agent::{
     AgentError, AgentSession, CreateSessionRequest, RespondInteractionRequest, SessionStatus,
@@ -206,6 +207,12 @@ async fn list_sessions_handler(State(state): State<Arc<AppState>>) -> Response {
                     &default_annotations_file_path(),
                 );
             }
+            for session in &mut sessions {
+                state
+                    .approval_authority
+                    .enrich_session_challenges(session)
+                    .await;
+            }
             Json(SessionsListResponse { sessions }).into_response()
         }
         Err(err) => err.into_response(),
@@ -252,6 +259,9 @@ fn collect_workspace_projects(
         return;
     };
     for entry in entries.flatten() {
+        if entry.file_type().map(|ft| ft.is_symlink()).unwrap_or(true) {
+            continue;
+        }
         let p = entry.path();
         let name = entry.file_name().to_string_lossy().to_string();
         if !p.is_dir() || name.starts_with('.') || name == "node_modules" || name == "target" {
@@ -298,7 +308,11 @@ async fn create_session_handler(
     };
 
     match state.agent_provider.create_session(req).await {
-        Ok(session) => {
+        Ok(mut session) => {
+            state
+                .approval_authority
+                .enrich_session_challenges(&mut session)
+                .await;
             let detail = session
                 .pending_interactions
                 .first()
@@ -349,7 +363,11 @@ async fn send_message_handler(
         .send_message_with_model(&id, payload.message, payload.model)
         .await
     {
-        Ok(res) => {
+        Ok(mut res) => {
+            state
+                .approval_authority
+                .enrich_session_challenges(&mut res.session)
+                .await;
             let detail = res
                 .session
                 .pending_interactions
@@ -395,12 +413,42 @@ async fn respond_interaction_handler(
     Path(id): Path<String>,
     Json(payload): Json<RespondInteractionRequest>,
 ) -> Response {
-    let device_id = extract_device_id(&headers);
+    let mut device_id = extract_device_id(&headers);
     let action = format!("interaction_respond:{id}:{}", payload.interaction_id);
     let approved = payload.approved;
 
+    if approved {
+        let require_proof = state.config.profile.is_enterprise_safe();
+        match payload.approval_proof.as_ref() {
+            Some(proof) => {
+                match state
+                    .approval_authority
+                    .verify_and_consume(&id, &payload.interaction_id, proof)
+                    .await
+                {
+                    Ok(verified_device) => {
+                        device_id = verified_device;
+                    }
+                    Err(err) => {
+                        record_audit(&state, &device_id, &action, "approval_proof_rejected");
+                        return err.into_response();
+                    }
+                }
+            }
+            None if require_proof => {
+                record_audit(&state, &device_id, &action, "approval_proof_missing");
+                return ApprovalAuthError::ProofRequired.into_response();
+            }
+            None => {}
+        }
+    }
+
     match state.agent_provider.respond_interaction(&id, payload).await {
-        Ok(res) => {
+        Ok(mut res) => {
+            state
+                .approval_authority
+                .enrich_session_challenges(&mut res.session)
+                .await;
             let outcome = if approved { "approved" } else { "rejected" };
             let detail = if approved {
                 "Interaction approved"

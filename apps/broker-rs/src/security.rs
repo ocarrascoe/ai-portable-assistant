@@ -1,8 +1,12 @@
+use std::collections::{HashMap, VecDeque};
 use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write as _};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::extract::{Request, State};
@@ -18,6 +22,55 @@ use thiserror::Error;
 use crate::AppState;
 
 pub const TOKEN_HEADER: &str = "X-Aipa-Token";
+const AUTH_FAILURE_WINDOW: Duration = Duration::from_secs(60);
+const MAX_AUTH_FAILURES_PER_WINDOW: usize = 15;
+
+#[derive(Debug, Default)]
+pub struct AuthRateLimiter {
+    failures: Mutex<HashMap<String, VecDeque<Instant>>>,
+}
+
+impl AuthRateLimiter {
+    #[must_use]
+    pub fn is_blocked(&self, client_key: &str) -> bool {
+        let now = Instant::now();
+        let Ok(mut map) = self.failures.lock() else {
+            return false;
+        };
+        let Some(entries) = map.get_mut(client_key) else {
+            return false;
+        };
+        while let Some(&front) = entries.front() {
+            if now.duration_since(front) > AUTH_FAILURE_WINDOW {
+                entries.pop_front();
+            } else {
+                break;
+            }
+        }
+        entries.len() >= MAX_AUTH_FAILURES_PER_WINDOW
+    }
+
+    pub fn record_failure(&self, client_key: &str) {
+        let now = Instant::now();
+        if let Ok(mut map) = self.failures.lock() {
+            let entries = map.entry(client_key.to_string()).or_default();
+            while let Some(&front) = entries.front() {
+                if now.duration_since(front) > AUTH_FAILURE_WINDOW {
+                    entries.pop_front();
+                } else {
+                    break;
+                }
+            }
+            entries.push_back(now);
+        }
+    }
+
+    pub fn clear(&self, client_key: &str) {
+        if let Ok(mut map) = self.failures.lock() {
+            map.remove(client_key);
+        }
+    }
+}
 
 #[derive(Debug, Error)]
 pub enum SecurityError {
@@ -63,23 +116,57 @@ pub fn verify_token_digest(raw_token: &str, expected_hash: &str) -> bool {
     bool::from(candidate.as_bytes().ct_eq(normalized_expected.as_bytes()))
 }
 
-/// Axum middleware enforcing `X-Aipa-Token` authentication in constant time.
+/// Axum middleware enforcing `X-Aipa-Token` authentication in constant time
+/// with sliding-window failure rate limiting and audit logging.
 pub async fn verify_token(
     State(state): State<Arc<AppState>>,
     request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
+    let client_key = request
+        .headers()
+        .get("X-Device-Id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .unwrap_or("anonymous")
+        .to_string();
+
+    if state.auth_rate_limiter.is_blocked(&client_key) {
+        let _ = append_audit_log(
+            &state.config.audit_log_path,
+            &AuditEntry::new(&client_key, "auth_verify", "rate_limited"),
+        );
+        return Err(StatusCode::TOO_MANY_REQUESTS);
+    }
+
     let Some(header_val) = request.headers().get(TOKEN_HEADER) else {
+        state.auth_rate_limiter.record_failure(&client_key);
+        let _ = append_audit_log(
+            &state.config.audit_log_path,
+            &AuditEntry::new(&client_key, "auth_verify", "missing_token"),
+        );
         return Err(StatusCode::UNAUTHORIZED);
     };
     let Ok(raw_token) = header_val.to_str() else {
+        state.auth_rate_limiter.record_failure(&client_key);
+        let _ = append_audit_log(
+            &state.config.audit_log_path,
+            &AuditEntry::new(&client_key, "auth_verify", "invalid_header"),
+        );
         return Err(StatusCode::UNAUTHORIZED);
     };
 
     if !verify_token_digest(raw_token, &state.config.token_hash) {
+        state.auth_rate_limiter.record_failure(&client_key);
+        let _ = append_audit_log(
+            &state.config.audit_log_path,
+            &AuditEntry::new(&client_key, "auth_verify", "invalid_token"),
+        );
         return Err(StatusCode::UNAUTHORIZED);
     }
 
+    state.auth_rate_limiter.clear(&client_key);
     Ok(next.run(request).await)
 }
 
@@ -185,5 +272,7 @@ pub fn append_audit_log(path: &Path, entry: &AuditEntry) -> Result<(), std::io::
 
     let mut file = OpenOptions::new().create(true).append(true).open(path)?;
     file.write_all(&line)?;
+    #[cfg(unix)]
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
     Ok(())
 }
