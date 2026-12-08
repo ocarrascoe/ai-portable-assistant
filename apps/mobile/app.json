@@ -1,0 +1,53 @@
+{
+  "expo": {
+    "name": "AI Portable Assistant",
+    "slug": "aipa-mobile",
+    "scheme": "aipa",
+    "version": "0.1.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#141916"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "dev.aipa.assistant",
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        },
+        "NSLocalNetworkUsageDescription": "AIPA usa la red local o tu tunel seguro para conectarse con tu broker.",
+        "NSMicrophoneUsageDescription": "AIPA necesita acceso al microfono para dictar comandos de voz.",
+        "NSFaceIDUsageDescription": "AIPA usa Face ID para autorizar aprobaciones sensibles.",
+        "NSCameraUsageDescription": "AIPA necesita acceso a la camara para fotografiar errores o contexto y enviarlo a tu asistente.",
+        "NSPhotoLibraryUsageDescription": "AIPA necesita acceso a tus fotos para adjuntar capturas e imagenes en el chat."
+      }
+    },
+    "android": {
+      "package": "dev.aipa.assistant",
+      "permissions": [
+        "RECORD_AUDIO",
+        "CAMERA",
+        "INTERNET",
+        "VIBRATE"
+      ]
+    },
+    "plugins": [
+      "expo-audio",
+      "expo-notifications",
+      "expo-secure-store",
+      "expo-document-picker",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "AIPA necesita acceso a tus fotos para adjuntar capturas en la conversacion.",
+          "cameraPermission": "AIPA necesita acceso a la camara para fotografiar errores o pantallas para tu asistente."
+        }
+      ],
+      "@bacons/apple-targets"
+    ]
+  }
+}

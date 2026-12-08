@@ -1,0 +1,29 @@
+# Dependencies & builds
+node_modules/
+target/
+dist/
+out/
+*.tsbuildinfo
+
+# Local secrets & runtime state
+.env
+.env.*
+!.env.example
+aipa.toml
+.aipa/
+data/
+audit.jsonl
+*.pem
+*.key
+*.crt
+
+# Mobile native generated caches
+apps/mobile/.expo/
+apps/mobile/ios/
+apps/mobile/targets/*/Assets.xcassets/
+apps/mobile/packages/precompile/
+
+# OS & editors
+.DS_Store
+*.swp
+.superpowers/

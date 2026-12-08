@@ -1,0 +1,162 @@
+# Onboarding Guide (`AI Portable Assistant / AIPA`)
+
+This guide covers full deterministic setup on **macOS**, **Linux**, and **Windows** — either driven by a VS Code GitHub Copilot agent following `.github/copilot-instructions.md` or executed manually with `scripts/aipa-setup.sh` / `scripts/aipa-setup.ps1`.
+
+Zero AI calls are required for configuration, secret generation, TLS certificate creation, VS Code bridge wiring, or pairing URI creation.
+
+> **Current Support Scope**: Clients currently support **Apple devices (iPhone, iPad, Apple Watch)** — selectable per profile/workstation (e.g. `bash scripts/deploy_apple_devices.sh --devices iphone,watch` when deploying only to iPhone + Watch) — and coding agents **GitHub Copilot** and **Antigravity**. Android, OpenAI Codex CLI, and Claude Code are planned in [ROADMAP.md](../ROADMAP.md).
+
+---
+
+## 1. Environment Check
+
+Check tools, Tailscale login status, VS Code bridge installation, `ntfy` configuration, and Whisper offline assets without modifying any files:
+
+- macOS / Linux:
+  ```bash
+  ./scripts/aipa-setup.sh --check
+  ```
+- Windows PowerShell:
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts\aipa-setup.ps1 -Check
+  ```
+
+Optional offline Whisper model download (`~/.aipa/models/ggml-small.bin`, ~488 MB):
+- macOS / Linux: `./scripts/aipa-setup.sh --download-whisper-model`
+- Windows PowerShell: `powershell -ExecutionPolicy Bypass -File scripts\aipa-setup.ps1 -DownloadWhisperModel`
+
+---
+
+## 2. Tailscale Setup (Workstation + Mobile Device)
+
+For remote access outside local Wi-Fi — especially on restricted corporate networks — AIPA uses **Tailscale Serve**:
+
+1. Install **Tailscale** on your workstation:
+   - macOS: `brew install --cask tailscale` (or App Store / https://tailscale.com/download/mac)
+   - Windows: `winget install Tailscale.Tailscale` (or https://tailscale.com/download/windows)
+2. Install **Tailscale** on your iPhone/iPad/Android and **sign in with the exact same account** on both devices.
+3. Verify connectivity on the workstation:
+   ```bash
+   tailscale status
+   ```
+4. Expose only the local broker loopback listener over private Tailnet HTTPS:
+   ```bash
+   tailscale serve --bg http://127.0.0.1:8765
+   ```
+   - If Tailscale prompts with a one-time tailnet URL to enable HTTPS Certificates / MagicDNS Serve, open that link in your browser, click **Enable**, and re-run `tailscale serve --bg http://127.0.0.1:8765`.
+   - **Never run `tailscale funnel`** when using `enterprise_safe`: `serve` limits access strictly to devices signed into your private tailnet; `funnel` exposes traffic to the public internet.
+
+---
+
+## 3. ntfy Push Notifications Setup
+
+Under `enterprise_safe`, external pushes use redacted **Blind Push** payloads (status + short badge only — never code, workspace paths, prompts, or repository names).
+
+1. During setup, pass `--ntfy-auto` (generates a high-entropy unguessable topic `aipa-<32-hex>`) or `--ntfy-topic <your-topic>`.
+2. Install **ntfy** on iOS or Android.
+3. Tap **+** (**Subscribe to topic**), enter the generated `aipa-...` topic name, and save (default server: `https://ntfy.sh`, or set `AIPA_NTFY_BASE_URL` in `~/.aipa/.env` for an internal corporate ntfy server).
+4. Verify delivery:
+   ```bash
+   curl -H "Title: AIPA Ready" -d "Test push from workstation" https://ntfy.sh/<your-topic>
+   ```
+
+---
+
+## 4. Security Profiles & Network Modes
+
+| Option | Values | Notes |
+| :--- | :--- | :--- |
+| `--profile` | `enterprise_safe` (default), `personal` | `enterprise_safe` locks workspaces, blocks Notion/consumer plugins, enforces TLS/loopback, and redacts push alerts. |
+| `--agent` | `copilot` (default), `antigravity` | `copilot` routes through `vscode-aipa-bridge` on `127.0.0.1:8766`. |
+| `--tracker` | `none` (default), `local_markdown`, `jira`, `notion` | `notion` is rejected under `enterprise_safe`. |
+| `--network-mode` | `loopback` (default), `tailscale`, `lan_tls` | `tailscale` + `--public-host <node>.<tailnet>.ts.net` generates an `https://` MagicDNS URI while binding `127.0.0.1:8765` safely. |
+| `--ntfy-auto` | *(flag)* | Generates a random unguessable `aipa-<uuid>` topic automatically. |
+
+### Network Mode Behavior Under `enterprise_safe`
+
+1. **`tailscale` + MagicDNS Serve (Recommended)**:
+   - Broker binds safely to `127.0.0.1:8765`.
+   - Pass `--network-mode tailscale --public-host <node>.<tailnet>.ts.net`.
+   - `setup` generates `Broker URL: https://<node>.<tailnet>.ts.net` using Tailscale's valid certificate on port `443`.
+2. **`loopback`**:
+   - Broker binds `127.0.0.1:8765`, emits `http://127.0.0.1:8765`. Ideal for local simulators or USB debugging.
+3. **`lan_tls`**:
+   - Broker binds `0.0.0.0:8765` (never `localhost` in pairing URI) and runs OpenSSL to create `tls-cert.pem` + mode-`0600` `tls-key.pem` with SAN entries (`DNS:localhost`, `IP:127.0.0.1`, LAN/public IP).
+
+---
+
+## 5. Run Setup (`~/.aipa` / `%USERPROFILE%\.aipa`)
+
+### macOS & Linux
+
+```bash
+TS_DNS="$(tailscale status --json | python3 -c 'import sys,json; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')"
+./scripts/aipa-setup.sh --non-interactive \
+  --profile enterprise_safe \
+  --agent copilot \
+  --tracker local_markdown \
+  --workspace "$PWD" \
+  --network-mode tailscale \
+  --public-host "$TS_DNS" \
+  --ntfy-auto
+```
+
+### Windows PowerShell
+
+```powershell
+$tsDns = ((tailscale status --json | ConvertFrom-Json).Self.DNSName).TrimEnd('.')
+powershell -ExecutionPolicy Bypass -File scripts\aipa-setup.ps1 --non-interactive `
+  --profile enterprise_safe `
+  --agent copilot `
+  --tracker local_markdown `
+  --workspace "$PWD" `
+  --network-mode tailscale `
+  --public-host "$tsDns" `
+  --ntfy-auto
+```
+
+Notes:
+- By default both wrapper scripts store outputs in `~/.aipa/` (`%USERPROFILE%\.aipa\` on Windows), keeping all credentials completely outside the Git repository.
+- On Windows, pass multiple workspaces separated by `;` (`C:\RepoA;D:\RepoB`). On macOS/Linux use `:` (`/path/a:/path/b`).
+
+Generated files:
+- `aipa.toml`: non-secret runtime configuration and SHA-256 `token_hash` digest.
+- `.env` (Unix mode `0600`): `AIPA_TOKEN_HASH`, `AIPA_COPILOT_BRIDGE_SECRET`, `AIPA_NTFY_TOPIC`, tracker credentials, and `AIPA_ALLOWED_WORKSPACES`.
+- `tls-cert.pem` / `tls-key.pem` (mode `0600`, only in `lan_tls` mode).
+
+---
+
+## 6. Automated VS Code Bridge & Background Service
+
+```bash
+# macOS / Linux
+./scripts/aipa-setup.sh --install-bridge
+./scripts/aipa-setup.sh --install-service
+```
+
+```powershell
+# Windows PowerShell
+powershell -ExecutionPolicy Bypass -File scripts\aipa-setup.ps1 -InstallBridge
+powershell -ExecutionPolicy Bypass -File scripts\aipa-setup.ps1 -InstallService
+```
+
+Inside VS Code:
+1. Confirm you are signed into **GitHub Copilot**.
+2. Open Command Palette (`Cmd+Shift+P` / `Ctrl+Shift+P`) -> run **`Developer: Reload Window`**.
+
+Verify everything is running:
+1. `curl http://127.0.0.1:8765/health` returns `{"status":"ok"}`.
+2. `GET /v1/capabilities` (with header `X-Aipa-Token: <token from aipa://pair>`) returns `"agent_connected": true`.
+3. `curl https://<node>.<tailnet>.ts.net/health` returns `{"status":"ok"}`.
+
+---
+
+## 7. Pair Mobile & Apple Watch
+
+Paste the generated `aipa://pair?...` URI into the **AIPA** onboarding screen on iPhone/iPad:
+
+1. Verify the connection (`Probar conexion`).
+2. Assign your assistant's custom name (defaults to `AIPA`; editable later in Console status).
+3. Select a visual theme (`Bosque`, `Oceano`, `Cosmos`, or `Pizarra`).
+4. Optionally select or skip a Principal chat.
+5. Choose whether custom extensions live in a public fork or a private detached repo (`scripts/aipa-detach-repo.sh`).

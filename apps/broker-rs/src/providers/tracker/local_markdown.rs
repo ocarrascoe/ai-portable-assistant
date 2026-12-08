@@ -1,0 +1,297 @@
+use std::fs;
+use std::path::PathBuf;
+
+use async_trait::async_trait;
+
+use crate::config::{BrokerConfig, SecurityProfile};
+use crate::providers::tracker::{
+    TaskTrackerProvider, TrackerError, TrackerItem, format_dispatch_prompt,
+    validate_tracker_item_id,
+};
+use crate::security::resolve_safe_workspace;
+
+#[derive(Debug, Clone, Copy)]
+struct TableColumns {
+    id: usize,
+    status: usize,
+    priority: Option<usize>,
+    summary: usize,
+    description: Option<usize>,
+}
+
+pub struct LocalMarkdownProvider {
+    roadmap_path: PathBuf,
+    allowed_workspaces: Vec<PathBuf>,
+    profile: SecurityProfile,
+}
+
+impl LocalMarkdownProvider {
+    #[must_use]
+    pub fn from_config(config: &BrokerConfig) -> Self {
+        let candidate = if config.local_roadmap_path.is_relative()
+            && let Some(root) = config.allowed_workspaces.first()
+        {
+            root.join(&config.local_roadmap_path)
+        } else {
+            config.local_roadmap_path.clone()
+        };
+
+        Self {
+            roadmap_path: candidate,
+            allowed_workspaces: config.allowed_workspaces.clone(),
+            profile: config.profile,
+        }
+    }
+
+    #[must_use]
+    pub fn new(roadmap_path: PathBuf) -> Self {
+        Self {
+            roadmap_path,
+            allowed_workspaces: Vec::new(),
+            profile: SecurityProfile::Personal,
+        }
+    }
+
+    fn validated_path(&self) -> Result<PathBuf, TrackerError> {
+        if self.roadmap_path.as_os_str().is_empty() {
+            return Err(TrackerError::NotConfigured(
+                "local_roadmap_path is not configured".to_string(),
+            ));
+        }
+        if self.profile.is_enterprise_safe() || !self.allowed_workspaces.is_empty() {
+            return resolve_safe_workspace(&self.allowed_workspaces, &self.roadmap_path)
+                .map_err(|err| TrackerError::ProviderFailure(err.to_string()));
+        }
+        Ok(self.roadmap_path.clone())
+    }
+
+    fn read_markdown(&self) -> Result<(PathBuf, String), TrackerError> {
+        let path = self.validated_path()?;
+        let content = fs::read_to_string(&path).map_err(|err| {
+            if err.kind() == std::io::ErrorKind::NotFound {
+                TrackerError::NotConfigured(format!("roadmap file not found at {}", path.display()))
+            } else {
+                TrackerError::ProviderFailure(format!("failed to read roadmap file: {err}"))
+            }
+        })?;
+        Ok((path, content))
+    }
+}
+
+#[async_trait]
+impl TaskTrackerProvider for LocalMarkdownProvider {
+    fn provider_id(&self) -> &'static str {
+        "local_markdown"
+    }
+
+    async fn list_items(&self) -> Result<Vec<TrackerItem>, TrackerError> {
+        let (_, content) = self.read_markdown()?;
+        Ok(parse_markdown_items(&content))
+    }
+
+    async fn transition_item(&self, id: &str, status: &str) -> Result<TrackerItem, TrackerError> {
+        let valid_id = validate_tracker_item_id(id)?;
+        let target_status = status.trim();
+        if target_status.is_empty() || target_status.contains('|') {
+            return Err(TrackerError::InvalidStatus(status.to_string()));
+        }
+
+        let (path, content) = self.read_markdown()?;
+        let (updated_content, updated_item) = update_row_status(&content, valid_id, target_status)?;
+
+        fs::write(&path, updated_content).map_err(|err| {
+            TrackerError::ProviderFailure(format!("failed to write roadmap file: {err}"))
+        })?;
+
+        Ok(updated_item)
+    }
+
+    async fn build_dispatch_prompt(&self, id: &str) -> Result<String, TrackerError> {
+        let valid_id = validate_tracker_item_id(id)?;
+        let items = self.list_items().await?;
+        let item = items
+            .into_iter()
+            .find(|item| item.id.eq_ignore_ascii_case(valid_id))
+            .ok_or_else(|| TrackerError::ItemNotFound(valid_id.to_string()))?;
+        Ok(format_dispatch_prompt(&item))
+    }
+}
+
+fn split_table_row(line: &str) -> Option<Vec<String>> {
+    let trimmed = line.trim();
+    if !trimmed.starts_with('|') || !trimmed.ends_with('|') {
+        return None;
+    }
+    let inner = &trimmed[1..trimmed.len() - 1];
+    Some(
+        inner
+            .split('|')
+            .map(|cell| cell.trim().to_string())
+            .collect(),
+    )
+}
+
+fn is_separator_row(cells: &[String]) -> bool {
+    !cells.is_empty()
+        && cells
+            .iter()
+            .all(|cell| !cell.is_empty() && cell.chars().all(|c| c == '-' || c == ':' || c == ' '))
+}
+
+fn detect_columns(header: &[String]) -> Option<TableColumns> {
+    if header.len() < 3 {
+        return None;
+    }
+
+    let mut id_col = None;
+    let mut status_col = None;
+    let mut priority_col = None;
+    let mut summary_col = None;
+    let mut description_col = None;
+
+    for (idx, raw) in header.iter().enumerate() {
+        let lower = raw.trim().to_ascii_lowercase();
+        match lower.as_str() {
+            "id" | "key" => id_col.get_or_insert(idx),
+            "status" | "estado" => status_col.get_or_insert(idx),
+            "priority" | "prioridad" => priority_col.get_or_insert(idx),
+            "task" | "tarea" | "summary" | "title" => summary_col.get_or_insert(idx),
+            "criteria" | "criterio" | "description" | "details" => {
+                description_col.get_or_insert(idx)
+            }
+            _ => continue,
+        };
+    }
+
+    let id = id_col?;
+    let status = status_col?;
+    let summary = summary_col.unwrap_or(if header.len() > 3 { 3 } else { 2 });
+
+    Some(TableColumns {
+        id,
+        status,
+        priority: priority_col,
+        summary,
+        description: description_col,
+    })
+}
+
+fn build_item_from_cells(cols: TableColumns, cells: &[String]) -> Option<TrackerItem> {
+    let id = cells.get(cols.id)?.trim().to_string();
+    if id.is_empty() {
+        return None;
+    }
+    let status = cells.get(cols.status)?.trim().to_string();
+    let priority = cols
+        .priority
+        .and_then(|idx| cells.get(idx))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Medium".to_string());
+    let summary = cells
+        .get(cols.summary)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| id.clone());
+    let description = cols
+        .description
+        .and_then(|idx| cells.get(idx))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    Some(TrackerItem {
+        id: id.clone(),
+        key: id,
+        summary,
+        status,
+        priority,
+        description,
+        url: None,
+        provider: "local_markdown".to_string(),
+    })
+}
+
+fn parse_markdown_items(content: &str) -> Vec<TrackerItem> {
+    let mut items = Vec::new();
+    let mut active_cols: Option<TableColumns> = None;
+
+    for line in content.lines() {
+        let Some(cells) = split_table_row(line) else {
+            active_cols = None;
+            continue;
+        };
+
+        if is_separator_row(&cells) {
+            continue;
+        }
+
+        if active_cols.is_none() {
+            active_cols = detect_columns(&cells);
+            continue;
+        }
+
+        if let Some(cols) = active_cols
+            && let Some(item) = build_item_from_cells(cols, &cells)
+        {
+            items.push(item);
+        }
+    }
+
+    items
+}
+
+fn update_row_status(
+    content: &str,
+    target_id: &str,
+    next_status: &str,
+) -> Result<(String, TrackerItem), TrackerError> {
+    let mut active_cols: Option<TableColumns> = None;
+    let mut found_item: Option<TrackerItem> = None;
+    let mut out_lines: Vec<String> = Vec::new();
+    let had_trailing_newline = content.ends_with('\n');
+
+    for line in content.lines() {
+        let Some(mut cells) = split_table_row(line) else {
+            active_cols = None;
+            out_lines.push(line.to_string());
+            continue;
+        };
+
+        if is_separator_row(&cells) {
+            out_lines.push(line.to_string());
+            continue;
+        }
+
+        if active_cols.is_none() {
+            active_cols = detect_columns(&cells);
+            out_lines.push(line.to_string());
+            continue;
+        }
+
+        if found_item.is_none()
+            && let Some(cols) = active_cols
+            && cells
+                .get(cols.id)
+                .is_some_and(|cell| cell.trim().eq_ignore_ascii_case(target_id))
+        {
+            if let Some(status_cell) = cells.get_mut(cols.status) {
+                *status_cell = next_status.to_string();
+            }
+            found_item = build_item_from_cells(cols, &cells);
+            out_lines.push(format!("| {} |", cells.join(" | ")));
+            continue;
+        }
+
+        out_lines.push(line.to_string());
+    }
+
+    let Some(item) = found_item else {
+        return Err(TrackerError::ItemNotFound(target_id.to_string()));
+    };
+
+    let mut rendered = out_lines.join("\n");
+    if had_trailing_newline {
+        rendered.push('\n');
+    }
+    Ok((rendered, item))
+}

@@ -1,0 +1,31 @@
+export const theme = {
+  colors: {
+    bgCanvas: '#090a0f',
+    bgSheet: '#0d0f15',
+    bgCard: '#121622',
+    bgElevated: '#171c2b',
+    backdrop: 'rgba(4, 6, 12, 0.78)',
+    borderSubtle: 'rgba(255, 255, 255, 0.08)',
+    borderStrong: 'rgba(255, 255, 255, 0.14)',
+    textPrimary: '#f8fafc',
+    textSecondary: '#94a3b8',
+    textMuted: '#64748b',
+    accentBlue: '#2563eb',
+    accentSky: '#38bdf8',
+    accentEmerald: '#10b981',
+    accentAmber: '#f59e0b',
+    danger: '#f87171',
+    dangerBg: 'rgba(239, 68, 68, 0.16)',
+    dangerBorder: 'rgba(239, 68, 68, 0.34)',
+  },
+  radii: {
+    sheet: 24,
+    card: 16,
+    control: 12,
+    pill: 999,
+  },
+  touch: {
+    minTarget: 44,
+    hitSlop: { top: 8, bottom: 8, left: 8, right: 8 } as const,
+  },
+} as const;

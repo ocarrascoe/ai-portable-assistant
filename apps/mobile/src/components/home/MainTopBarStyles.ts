@@ -1,0 +1,42 @@
+import { StyleSheet } from 'react-native';
+
+export const topBarStyles = StyleSheet.create({
+  topBar: { paddingTop: 6, paddingBottom: 10, paddingHorizontal: 16, gap: 8 },
+  topBarLandscape: { paddingTop: 4, paddingBottom: 4 },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  compactPill: { flex: 0, flexGrow: 0, flexShrink: 0, flexBasis: 'auto', minHeight: 44, paddingVertical: 6, paddingHorizontal: 14 },
+  compactBell: { width: 44, minWidth: 44, height: 44, minHeight: 44, borderRadius: 22, paddingHorizontal: 0 },
+  roleBtn: { flexGrow: 1, flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#0d0f15', paddingHorizontal: 10, paddingVertical: 10, borderRadius: 22, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)', minHeight: 46 },
+  roleText: { flexShrink: 1, color: '#e2e8f0', fontSize: 13, fontWeight: '600' },
+  jarvisToggle: { flexGrow: 1, flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#0d0f15', paddingHorizontal: 10, paddingVertical: 10, borderRadius: 22, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)', minHeight: 46 },
+  jarvisActive: { borderColor: '#3b82f6', backgroundColor: '#1d4ed822' },
+  jarvisText: { flexShrink: 1, color: '#94a3b8', fontSize: 13, fontWeight: '600' },
+  jarvisTextActive: { color: '#60a5fa', fontWeight: '700' },
+  dot: { width: 7, height: 7, borderRadius: 3.5 },
+  deckBtn: { flex: 1, backgroundColor: '#0d0f15', paddingVertical: 10, paddingHorizontal: 12, borderRadius: 22, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center', minHeight: 46 },
+  agActive: { borderColor: '#3b82f6', backgroundColor: '#171a24' },
+  agWorking: { borderColor: '#f59e0b', backgroundColor: '#78350f33' },
+  deckContent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
+  deckTitle: { color: '#f8fafc', fontSize: 13, fontWeight: '700', letterSpacing: 0.2 },
+  badge: { backgroundColor: 'rgba(56,189,248,0.15)', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(56,189,248,0.25)' },
+  badgeText: { color: '#38bdf8', fontSize: 11, fontWeight: '700' },
+  badgeWorking: { backgroundColor: 'rgba(245,158,11,0.2)', borderColor: 'rgba(245,158,11,0.4)' },
+  badgeTextWorking: { color: '#fbbf24' },
+  bellBtn: {
+    minWidth: 46, minHeight: 46, borderRadius: 23, backgroundColor: '#0d0f15',
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center',
+  },
+  ttsActive: { borderColor: 'rgba(56,189,248,0.55)', backgroundColor: 'rgba(56,189,248,0.12)' },
+  bellActive: { borderColor: 'rgba(16,185,129,0.55)', backgroundColor: 'rgba(16,185,129,0.12)' },
+  bellBadge: {
+    position: 'absolute', top: 4, right: 4, minWidth: 16, height: 16, borderRadius: 8,
+    backgroundColor: '#10b981', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3,
+  },
+  bellBadgeText: { color: '#042f2e', fontSize: 9.5, fontWeight: '800' },
+  envRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  envPill: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 22, borderWidth: 1,
+  },
+  envText: { fontSize: 12, fontWeight: '700' },
+});

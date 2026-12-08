@@ -1,0 +1,67 @@
+{
+  "name": "vscode-aipa-bridge",
+  "displayName": "AIPA Copilot Bridge",
+  "description": "Local loopback HTTP bridge exposing VS Code Copilot Language Model API to AIPA Broker",
+  "version": "0.1.0",
+  "publisher": "aipa",
+  "engines": {
+    "vscode": "^1.95.0",
+    "node": ">=20.0.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "configuration": {
+      "title": "AIPA Copilot Bridge",
+      "properties": {
+        "aipaBridge.port": {
+          "type": "number",
+          "default": 8766,
+          "minimum": 1024,
+          "maximum": 65535,
+          "description": "Loopback TCP port on 127.0.0.1 for the AIPA Copilot bridge server."
+        },
+        "aipaBridge.secret": {
+          "type": "string",
+          "default": "",
+          "description": "Shared secret required in the X-Bridge-Secret HTTP header."
+        },
+        "aipaBridge.autoStart": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically start the loopback bridge server when VS Code activates."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "aipaBridge.start",
+        "title": "AIPA Bridge: Start Server"
+      },
+      {
+        "command": "aipaBridge.stop",
+        "title": "AIPA Bridge: Stop Server"
+      },
+      {
+        "command": "aipaBridge.status",
+        "title": "AIPA Bridge: Show Status"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "tsc -p ./",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "@types/vscode": "^1.95.0",
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.9"
+  }
+}

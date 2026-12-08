@@ -1,0 +1,353 @@
+use std::env;
+use std::fs;
+use std::net::{IpAddr, SocketAddr};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SecurityProfile {
+    EnterpriseSafe,
+    Personal,
+}
+
+impl SecurityProfile {
+    #[must_use]
+    pub fn is_enterprise_safe(self) -> bool {
+        matches!(self, Self::EnterpriseSafe)
+    }
+
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::EnterpriseSafe => "enterprise_safe",
+            Self::Personal => "personal",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BrokerConfig {
+    pub profile: SecurityProfile,
+    pub agent_provider: String,
+    pub tracker_provider: String,
+    pub allowed_workspaces: Vec<PathBuf>,
+    pub bind_addr: String,
+    pub token_hash: String,
+    pub copilot_bridge_url: String,
+    pub copilot_bridge_secret: String,
+    pub antigravity_daemon_dir: Option<PathBuf>,
+    pub antigravity_ls_addr: Option<String>,
+    pub antigravity_csrf_token: Option<String>,
+    pub jira_base_url: String,
+    pub jira_email: String,
+    pub jira_api_token: String,
+    pub jira_project_key: String,
+    pub notion_api_token: String,
+    pub notion_database_id: String,
+    pub local_roadmap_path: PathBuf,
+    pub whisper_bin: PathBuf,
+    pub whisper_model: PathBuf,
+    pub ffmpeg_bin: PathBuf,
+    pub audio_ffmpeg_timeout_ms: u64,
+    pub audio_whisper_timeout_ms: u64,
+    pub audit_log_path: PathBuf,
+    pub tls_cert_path: Option<PathBuf>,
+    pub tls_key_path: Option<PathBuf>,
+    #[serde(default)]
+    pub ntfy_base_url: Option<String>,
+    #[serde(default)]
+    pub ntfy_topic: Option<String>,
+    #[serde(default)]
+    pub ntfy_token: Option<String>,
+}
+
+impl Default for BrokerConfig {
+    fn default() -> Self {
+        Self {
+            profile: SecurityProfile::EnterpriseSafe,
+            agent_provider: "copilot".to_string(),
+            tracker_provider: "none".to_string(),
+            allowed_workspaces: Vec::new(),
+            bind_addr: "127.0.0.1:8765".to_string(),
+            token_hash: String::new(),
+            copilot_bridge_url: "http://127.0.0.1:8766".to_string(),
+            copilot_bridge_secret: String::new(),
+            antigravity_daemon_dir: None,
+            antigravity_ls_addr: None,
+            antigravity_csrf_token: None,
+            jira_base_url: String::new(),
+            jira_email: String::new(),
+            jira_api_token: String::new(),
+            jira_project_key: String::new(),
+            notion_api_token: String::new(),
+            notion_database_id: String::new(),
+            local_roadmap_path: PathBuf::from("ROADMAP.md"),
+            whisper_bin: PathBuf::from("whisper-cli"),
+            whisper_model: PathBuf::from("models/ggml-base.bin"),
+            ffmpeg_bin: PathBuf::from("ffmpeg"),
+            audio_ffmpeg_timeout_ms: 30_000,
+            audio_whisper_timeout_ms: 60_000,
+            audit_log_path: PathBuf::from("audit.jsonl"),
+            tls_cert_path: None,
+            tls_key_path: None,
+            ntfy_base_url: None,
+            ntfy_topic: None,
+            ntfy_token: None,
+        }
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum ConfigError {
+    #[error("failed to read config file: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("failed to parse TOML config: {0}")]
+    Parse(#[from] toml::de::Error),
+    #[error("invalid security profile '{0}'")]
+    InvalidProfile(String),
+    #[error("transport security error: {0}")]
+    InvalidTransportSecurity(String),
+}
+
+impl BrokerConfig {
+    /// Load configuration from a TOML file.
+    pub fn from_toml_file(path: &Path) -> Result<Self, ConfigError> {
+        let raw = fs::read_to_string(path)?;
+        let config: Self = toml::from_str(&raw)?;
+        Ok(config)
+    }
+
+    /// Load configuration from `AIPA_CONFIG` or `aipa.toml` if present, then apply env overrides.
+    pub fn load_default() -> Result<Self, ConfigError> {
+        let config_path = env::var("AIPA_CONFIG")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("aipa.toml"));
+
+        let mut config = if config_path.exists() {
+            Self::from_toml_file(&config_path)?
+        } else {
+            Self::default()
+        };
+
+        config.apply_env_overrides()?;
+        Ok(config)
+    }
+
+    /// Apply environment variable overrides without mutating defaults when unset.
+    pub fn apply_env_overrides(&mut self) -> Result<(), ConfigError> {
+        self.apply_env_with(|key| env::var(key).ok())
+    }
+
+    /// Apply overrides from an arbitrary key-value lookup closure.
+    pub fn apply_env_with<F>(&mut self, get_var: F) -> Result<(), ConfigError>
+    where
+        F: Fn(&str) -> Option<String>,
+    {
+        if let Some(profile) = get_var("AIPA_SECURITY_PROFILE") {
+            let trimmed = profile.trim();
+            self.profile = match trimmed {
+                "enterprise_safe" => SecurityProfile::EnterpriseSafe,
+                "personal" => SecurityProfile::Personal,
+                _ => return Err(ConfigError::InvalidProfile(trimmed.to_string())),
+            };
+        }
+
+        apply_string_lookup(&get_var, "AIPA_AGENT_PROVIDER", &mut self.agent_provider);
+        apply_string_lookup(
+            &get_var,
+            "AIPA_TRACKER_PROVIDER",
+            &mut self.tracker_provider,
+        );
+        apply_string_lookup(&get_var, "AIPA_BIND_ADDR", &mut self.bind_addr);
+        apply_string_lookup(&get_var, "AIPA_TOKEN_HASH", &mut self.token_hash);
+        apply_string_lookup(
+            &get_var,
+            "AIPA_COPILOT_BRIDGE_URL",
+            &mut self.copilot_bridge_url,
+        );
+        apply_string_lookup(
+            &get_var,
+            "AIPA_COPILOT_BRIDGE_SECRET",
+            &mut self.copilot_bridge_secret,
+        );
+        apply_string_lookup(&get_var, "AIPA_JIRA_BASE_URL", &mut self.jira_base_url);
+        apply_string_lookup(&get_var, "AIPA_JIRA_EMAIL", &mut self.jira_email);
+        apply_string_lookup(&get_var, "AIPA_JIRA_API_TOKEN", &mut self.jira_api_token);
+        apply_string_lookup(
+            &get_var,
+            "AIPA_JIRA_PROJECT_KEY",
+            &mut self.jira_project_key,
+        );
+        apply_string_lookup(
+            &get_var,
+            "AIPA_NOTION_API_TOKEN",
+            &mut self.notion_api_token,
+        );
+        apply_string_lookup(
+            &get_var,
+            "AIPA_NOTION_DATABASE_ID",
+            &mut self.notion_database_id,
+        );
+
+        if let Some(workspaces) = get_var("AIPA_ALLOWED_WORKSPACES") {
+            self.allowed_workspaces = env::split_paths(&workspaces)
+                .filter(|item| !item.as_os_str().is_empty())
+                .collect();
+        }
+
+        apply_path_lookup(
+            &get_var,
+            "AIPA_LOCAL_ROADMAP_PATH",
+            &mut self.local_roadmap_path,
+        );
+        apply_path_lookup(&get_var, "AIPA_WHISPER_BIN", &mut self.whisper_bin);
+        apply_path_lookup(&get_var, "AIPA_WHISPER_MODEL", &mut self.whisper_model);
+        apply_path_lookup(&get_var, "AIPA_FFMPEG_BIN", &mut self.ffmpeg_bin);
+        apply_path_lookup(&get_var, "AIPA_AUDIT_LOG_PATH", &mut self.audit_log_path);
+        apply_opt_path_lookup(&get_var, "AIPA_TLS_CERT_PATH", &mut self.tls_cert_path);
+        apply_opt_path_lookup(&get_var, "AIPA_TLS_KEY_PATH", &mut self.tls_key_path);
+        apply_opt_path_lookup(
+            &get_var,
+            "AIPA_ANTIGRAVITY_DAEMON_DIR",
+            &mut self.antigravity_daemon_dir,
+        );
+        apply_opt_string_lookup(
+            &get_var,
+            "AIPA_ANTIGRAVITY_LS_ADDR",
+            &mut self.antigravity_ls_addr,
+        );
+        apply_opt_string_lookup(
+            &get_var,
+            "AIPA_ANTIGRAVITY_CSRF_TOKEN",
+            &mut self.antigravity_csrf_token,
+        );
+        apply_opt_string_lookup(&get_var, "AIPA_NTFY_BASE_URL", &mut self.ntfy_base_url);
+        apply_opt_string_lookup(&get_var, "AIPA_NTFY_TOPIC", &mut self.ntfy_topic);
+        apply_opt_string_lookup(&get_var, "AIPA_NTFY_TOKEN", &mut self.ntfy_token);
+
+        Ok(())
+    }
+
+    /// Enforce fail-closed transport security rules before binding the HTTP/HTTPS listener.
+    ///
+    /// Under `enterprise_safe`, binding to a non-loopback address fails closed unless both
+    /// `tls_cert_path` and `tls_key_path` are configured and exist on disk.
+    pub fn validate_transport_security(&self) -> Result<(), ConfigError> {
+        match (&self.tls_cert_path, &self.tls_key_path) {
+            (Some(cert), Some(key)) => {
+                if !cert.is_file() {
+                    return Err(ConfigError::InvalidTransportSecurity(format!(
+                        "TLS certificate file not found: {}",
+                        cert.display()
+                    )));
+                }
+                if !key.is_file() {
+                    return Err(ConfigError::InvalidTransportSecurity(format!(
+                        "TLS private key file not found: {}",
+                        key.display()
+                    )));
+                }
+            }
+            (Some(_), None) | (None, Some(_)) => {
+                return Err(ConfigError::InvalidTransportSecurity(
+                    "both tls_cert_path and tls_key_path must be configured together".to_string(),
+                ));
+            }
+            (None, None) => {
+                if self.profile.is_enterprise_safe() && !is_loopback_bind(&self.bind_addr) {
+                    return Err(ConfigError::InvalidTransportSecurity(format!(
+                        "enterprise_safe profile refuses non-loopback bind '{}' without TLS (configure AIPA_TLS_CERT_PATH and AIPA_TLS_KEY_PATH)",
+                        self.bind_addr
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Return whether task tracking is enabled for the active security profile.
+    ///
+    /// Under `enterprise_safe`, only `"jira"` and `"local_markdown"` are permitted;
+    /// `"notion"`, `"none"`, and unknown providers remain disabled.
+    #[must_use]
+    pub fn trackers_enabled(&self) -> bool {
+        let provider = self.tracker_provider.trim().to_ascii_lowercase();
+        if self.profile.is_enterprise_safe() {
+            return matches!(provider.as_str(), "jira" | "local_markdown");
+        }
+        !provider.is_empty() && provider != "none"
+    }
+}
+
+/// Return true if `bind_addr` targets loopback (`127.0.0.0/8`, `::1`, or `localhost`).
+#[must_use]
+pub fn is_loopback_bind(bind_addr: &str) -> bool {
+    let trimmed = bind_addr.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if let Ok(addr) = trimmed.parse::<SocketAddr>() {
+        return addr.ip().is_loopback();
+    }
+    if let Ok(ip) = trimmed.parse::<IpAddr>() {
+        return ip.is_loopback();
+    }
+    if let Some((host, _port)) = trimmed.rsplit_once(':') {
+        let clean_host = host.trim().trim_start_matches('[').trim_end_matches(']');
+        if clean_host.eq_ignore_ascii_case("localhost") {
+            return true;
+        }
+        if let Ok(ip) = clean_host.parse::<IpAddr>() {
+            return ip.is_loopback();
+        }
+    }
+    false
+}
+
+fn apply_string_lookup<F>(get_var: &F, var: &str, target: &mut String)
+where
+    F: Fn(&str) -> Option<String>,
+{
+    if let Some(value) = get_var(var)
+        && !value.trim().is_empty()
+    {
+        *target = value.trim().to_string();
+    }
+}
+
+fn apply_path_lookup<F>(get_var: &F, var: &str, target: &mut PathBuf)
+where
+    F: Fn(&str) -> Option<String>,
+{
+    if let Some(value) = get_var(var)
+        && !value.trim().is_empty()
+    {
+        *target = PathBuf::from(value.trim());
+    }
+}
+
+fn apply_opt_path_lookup<F>(get_var: &F, var: &str, target: &mut Option<PathBuf>)
+where
+    F: Fn(&str) -> Option<String>,
+{
+    if let Some(value) = get_var(var)
+        && !value.trim().is_empty()
+    {
+        *target = Some(PathBuf::from(value.trim()));
+    }
+}
+
+fn apply_opt_string_lookup<F>(get_var: &F, var: &str, target: &mut Option<String>)
+where
+    F: Fn(&str) -> Option<String>,
+{
+    if let Some(value) = get_var(var)
+        && !value.trim().is_empty()
+    {
+        *target = Some(value.trim().to_string());
+    }
+}
