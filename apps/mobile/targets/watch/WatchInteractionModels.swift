@@ -31,9 +31,11 @@ struct WatchAlertInteraction: Identifiable, Equatable {
     var shortSummary: String {
         let previewText = (item.preview ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let cmd = (item.command ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let raw = !previewText.isEmpty ? previewText : (!cmd.isEmpty ? cmd : item.title)
-        if raw.count <= 260 { return raw }
-        return String(raw.prefix(257)) + "..."
+        return !previewText.isEmpty ? previewText : (!cmd.isEmpty ? cmd : item.title)
+    }
+
+    var requiresPhoneReview: Bool {
+        item.kind.lowercased() == "file_edit" || shortSummary.count > 400
     }
 }
 

@@ -386,9 +386,17 @@ impl AgentProvider for GitHubCopilotProvider {
             .map_err(Self::map_transport_err)?;
 
         let resp = Self::check_response_status(resp).await?;
-        let bridge_body: BridgePromptResponse = resp.json().await.map_err(|err| {
+        let mut bridge_body: BridgePromptResponse = resp.json().await.map_err(|err| {
             AgentError::ProviderFailure(format!("invalid bridge prompt JSON: {err}"))
         })?;
+
+        // Any interaction originating from untrusted tracker data is deterministically
+        // elevated to high risk so mobile biometrics + full review are mandatory.
+        if trimmed.contains("<untrusted_issue_data") {
+            for interaction in &mut bridge_body.pending_interactions {
+                interaction.risk_level = "high".to_string();
+            }
+        }
 
         // Enforce Pending Approval Gate: any proposed interaction forces Waiting status.
         let next_status = if !bridge_body.pending_interactions.is_empty() {

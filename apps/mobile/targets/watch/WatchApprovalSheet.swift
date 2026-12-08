@@ -67,7 +67,7 @@ struct WatchApprovalSheet: View {
                         .foregroundStyle(.orange)
                 }
 
-                let allowGestureApprove = watchAllowsGestureApproval(
+                let allowGestureApprove = !alert.requiresPhoneReview && watchAllowsGestureApproval(
                     riskLevel: alert.item.riskLevel,
                     safeReadOnlyMode: config.safeReadOnlyMode,
                     hasCredentials: config.hasCredentials,
@@ -84,7 +84,7 @@ struct WatchApprovalSheet: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.green)
-                    .disabled(busy || config.safeReadOnlyMode || !config.hasCredentials)
+                    .disabled(busy || config.safeReadOnlyMode || !config.hasCredentials || alert.requiresPhoneReview)
                     .watchPrimaryHandGesture(enabled: allowGestureApprove)
 
                     Button {
@@ -100,9 +100,15 @@ struct WatchApprovalSheet: View {
                 }
 
                 if !config.safeReadOnlyMode && config.hasCredentials {
-                    Text(allowGestureApprove ? "Doble toque para aprobar" : "Riesgo alto: confirma manualmente")
-                        .font(.caption2)
-                        .foregroundStyle(allowGestureApprove ? theme.textSecondary : theme.errorColor)
+                    Text(
+                        alert.requiresPhoneReview
+                            ? "Cambio extenso/edicion: revisa y aprueba desde iPhone"
+                            : (allowGestureApprove ? "Doble toque para aprobar" : "Riesgo alto: confirma manualmente")
+                    )
+                    .font(.caption2)
+                    .foregroundStyle(
+                        (alert.requiresPhoneReview || !allowGestureApprove) ? theme.errorColor : theme.textSecondary
+                    )
                 }
 
                 Button {
@@ -172,7 +178,11 @@ struct WatchApprovalSheet: View {
             }
             switch parseWatchVoiceApprovalDecision(transcript) {
             case .approve:
-                await submitDecision(approved: true)
+                if alert.requiresPhoneReview {
+                    localError = "Cambio extenso: aprueba desde iPhone"
+                } else {
+                    await submitDecision(approved: true)
+                }
             case .reject(let reason):
                 await submitDecision(approved: false, denyReason: reason)
             case .customInstruction(let instruction):

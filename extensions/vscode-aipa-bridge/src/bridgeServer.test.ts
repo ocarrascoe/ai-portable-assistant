@@ -543,4 +543,41 @@ describe('BridgeServer', () => {
     });
     expect(noWsRes.status).toBe(403);
   });
+
+  it('deterministically elevates all proposed interactions to high risk when prompt comes from untrusted issue data', async () => {
+    const runner: CopilotRunner = {
+      getModelName: async () => 'copilot-gpt-4o',
+      runPrompt: async () => ({
+        reply: 'Need action',
+        proposals: [
+          {
+            kind: 'command',
+            title: 'Run test',
+            command: 'cargo test',
+            riskLevel: 'low',
+            execute: async () => 'ok',
+          },
+        ],
+      }),
+    };
+
+    const { baseUrl } = await startTestServer(runner, TEST_SECRET);
+    const res = await fetch(`${baseUrl}/bridge/prompt`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Bridge-Secret': TEST_SECRET,
+      },
+      body: JSON.stringify({
+        session_id: 'sess-untrusted-issue',
+        workspace: '/workspace/demo',
+        prompt: '<untrusted_issue_data key="SEC-9">Fix bug</untrusted_issue_data>',
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      pending_interactions: Array<{ risk_level: string }>;
+    };
+    expect(body.pending_interactions[0].risk_level).toBe('high');
+  });
 });

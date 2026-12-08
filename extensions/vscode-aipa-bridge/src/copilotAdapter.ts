@@ -36,18 +36,88 @@ const DEFAULT_ALLOWED_COMMANDS = new Set<string>([
   'xcodebuild',
   'xcodegen',
   'dotnet',
-  'mvn',
-  'gradle',
-  'make',
   'rg',
   'ls',
   'dir',
   'cat',
   'head',
   'tail',
-  'find',
   'wc',
 ]);
+
+const PACKAGE_MANAGER_SAFE_SUBCOMMANDS = new Set<string>([
+  'test',
+  'vitest',
+  'tsc',
+  'biome',
+  'eslint',
+  'prettier',
+  'typecheck',
+  'lint',
+  'check',
+  'format',
+  'build',
+  'run',
+  '--version',
+  '-v',
+]);
+
+const PACKAGE_MANAGER_SAFE_RUN_SCRIPTS = new Set<string>([
+  'test',
+  'typecheck',
+  'lint',
+  'check',
+  'format',
+  'build',
+  'vitest',
+  'tsc',
+]);
+
+const PACKAGE_MANAGER_FORBIDDEN_SUBCOMMANDS = new Set<string>([
+  'install',
+  'i',
+  'ci',
+  'add',
+  'remove',
+  'uninstall',
+  'update',
+  'upgrade',
+  'dlx',
+  'exec',
+  'x',
+  'create',
+  'init',
+  'link',
+  'publish',
+  'login',
+  'token',
+]);
+
+const CARGO_SAFE_SUBCOMMANDS = new Set<string>([
+  'check',
+  'test',
+  'clippy',
+  'fmt',
+  'build',
+  'metadata',
+  '--version',
+  '-v',
+]);
+
+const GIT_SAFE_SUBCOMMANDS = new Set<string>([
+  'status',
+  'diff',
+  'log',
+  'show',
+  'branch',
+  'rev-parse',
+  '--version',
+  '-v',
+]);
+
+const GO_SAFE_SUBCOMMANDS = new Set<string>(['test', 'vet', 'fmt', 'build', 'version']);
+
+const NPX_SAFE_TOOLS = new Set<string>(['vitest', 'tsc', 'jest', 'biome', 'eslint', 'prettier']);
 
 const SAFE_ENV_KEYS = [
   'PATH',
@@ -79,6 +149,7 @@ const SAFE_ENV_KEYS = [
 export interface ActionExecutorOptions {
   allowedWorkspaces?: string[];
   allowedCommands?: string[];
+  allowCommandExecution?: boolean;
 }
 
 export interface ActionExecutor {
@@ -251,7 +322,7 @@ function buildFileEditPreview(
   workspace: string,
   safeRelPath: string,
   proposedContent: string,
-): string {
+): { preview: string; exceedsPreviewLimit: boolean } {
   let header = `--- Archivo nuevo propuesto: ${safeRelPath} ---`;
   const cleanWs = workspace.trim();
   if (cleanWs) {
@@ -271,36 +342,47 @@ function buildFileEditPreview(
 
   const combined = `${header}\n${proposedContent}`;
   if (combined.length <= PREVIEW_MAX_CHARS) {
-    return combined;
+    return { preview: combined, exceedsPreviewLimit: false };
   }
-  const omitted = combined.length - PREVIEW_MAX_CHARS;
-  return `${combined.slice(0, PREVIEW_MAX_CHARS)}\n... [vista previa truncada: ${omitted} caracteres adicionales]`;
+  return { preview: combined, exceedsPreviewLimit: true };
 }
+
+type BuildProposalOutcome =
+  | { action: ProposedAction; omittedNotice?: undefined }
+  | { action: null; omittedNotice?: string };
 
 function buildProposedAction(
   raw: RawProposal,
   workspace: string,
   executor: ActionExecutor,
-): ProposedAction | null {
+): BuildProposalOutcome {
   const kind = typeof raw.kind === 'string' ? raw.kind.trim().toLowerCase() : '';
   const riskLevel = normalizeRiskLevel(raw.risk_level ?? raw.riskLevel);
 
   if (kind === 'command') {
     const command = typeof raw.command === 'string' ? raw.command.trim() : '';
     if (!command) {
-      return null;
+      return { action: null };
+    }
+    if (command.length > PREVIEW_MAX_CHARS) {
+      return {
+        action: null,
+        omittedNotice: `Comando omitido para aprobacion remota: excede el limite de vista previa completa (${PREVIEW_MAX_CHARS} caracteres).`,
+      };
     }
     const title =
       typeof raw.title === 'string' && raw.title.trim().length > 0
         ? raw.title.trim()
         : `Run command: ${command}`;
     return {
-      kind: 'command',
-      title,
-      command,
-      preview: command,
-      riskLevel,
-      execute: () => executor.runCommand(workspace, command),
+      action: {
+        kind: 'command',
+        title,
+        command,
+        preview: command,
+        riskLevel,
+        execute: () => executor.runCommand(workspace, command),
+      },
     };
   }
 
@@ -314,24 +396,33 @@ function buildProposedAction(
     const content = typeof raw.content === 'string' ? raw.content : null;
     const safeRelPath = resolveWorkspaceTarget(workspace, rawPath);
     if (!safeRelPath || content === null) {
-      return null;
+      return { action: null };
+    }
+    const { preview, exceedsPreviewLimit } = buildFileEditPreview(workspace, safeRelPath, content);
+    if (exceedsPreviewLimit) {
+      return {
+        action: null,
+        omittedNotice: `Cambio propuesto en '${safeRelPath}' omitido para aprobacion remota: supera el limite de vista previa completa (${PREVIEW_MAX_CHARS} caracteres); revisalo y aplicalo directamente en VS Code.`,
+      };
     }
     const title =
       typeof raw.title === 'string' && raw.title.trim().length > 0
         ? raw.title.trim()
         : `Edit file: ${safeRelPath}`;
     return {
-      kind: 'file_edit',
-      title,
-      command: safeRelPath,
-      file_path: safeRelPath,
-      preview: buildFileEditPreview(workspace, safeRelPath, content),
-      riskLevel,
-      execute: () => executor.applyFileEdit(workspace, safeRelPath, content),
+      action: {
+        kind: 'file_edit',
+        title,
+        command: safeRelPath,
+        file_path: safeRelPath,
+        preview,
+        riskLevel,
+        execute: () => executor.applyFileEdit(workspace, safeRelPath, content),
+      },
     };
   }
 
-  return null;
+  return { action: null };
 }
 
 export function parseStructuredCopilotResponse(
@@ -347,24 +438,28 @@ export function parseStructuredCopilotResponse(
     };
   }
 
-  const reply =
+  const baseReply =
     typeof structured.reply === 'string' && structured.reply.trim().length > 0
       ? structured.reply.trim()
       : rawText.trim();
 
   const rawProposals = Array.isArray(structured.proposals) ? structured.proposals : [];
   const proposals: ProposedAction[] = [];
+  const notices: string[] = [];
 
   for (const item of rawProposals) {
     if (typeof item !== 'object' || item === null) {
       continue;
     }
-    const action = buildProposedAction(item as RawProposal, workspace, executor);
-    if (action) {
-      proposals.push(action);
+    const outcome = buildProposedAction(item as RawProposal, workspace, executor);
+    if (outcome.action) {
+      proposals.push(outcome.action);
+    } else if (outcome.omittedNotice) {
+      notices.push(outcome.omittedNotice);
     }
   }
 
+  const reply = notices.length > 0 ? `${baseReply}\n\n${notices.join('\n')}` : baseReply;
   return { reply, proposals };
 }
 
@@ -556,15 +651,69 @@ function isDangerousCommandArg(
     }
   }
 
-  if (executableName === 'npx') {
-    if (lower === '--yes' || lower === '-y') {
-      return `Refusing auto-install npx flag '${arg}'`;
+  if (executableName === 'npm' || executableName === 'pnpm' || executableName === 'yarn' || executableName === 'bun') {
+    if (PACKAGE_MANAGER_FORBIDDEN_SUBCOMMANDS.has(lower)) {
+      return `Refusing package install/script-bearing subcommand '${arg}'`;
     }
   }
 
-  if (executableName === 'pnpm' || executableName === 'npm' || executableName === 'yarn' || executableName === 'bun') {
-    if (lower === 'dlx' || lower === 'exec' || lower === 'x' || lower === 'create') {
-      return `Refusing remote package execution subcommand '${arg}'`;
+  return null;
+}
+
+function validateSubcommandPolicy(executableName: string, args: string[]): string | null {
+  const firstPositional = args.find((arg) => !arg.startsWith('-'))?.toLowerCase();
+
+  if (
+    executableName === 'npm' ||
+    executableName === 'pnpm' ||
+    executableName === 'yarn' ||
+    executableName === 'bun'
+  ) {
+    if (!firstPositional && !args.some((arg) => arg === '--version' || arg === '-v')) {
+      return `Refusing bare '${executableName}' without an allowlisted subcommand`;
+    }
+    if (firstPositional && !PACKAGE_MANAGER_SAFE_SUBCOMMANDS.has(firstPositional)) {
+      return `Refusing disallowed package-manager subcommand '${firstPositional}'`;
+    }
+    if (firstPositional === 'run') {
+      const idx = args.findIndex((arg) => arg.toLowerCase() === 'run');
+      const scriptName = args.slice(idx + 1).find((arg) => !arg.startsWith('-'))?.toLowerCase();
+      if (!scriptName || !PACKAGE_MANAGER_SAFE_RUN_SCRIPTS.has(scriptName)) {
+        return `Refusing non-allowlisted package script '${scriptName ?? ''}'`;
+      }
+    }
+  }
+
+  if (executableName === 'cargo') {
+    if (!firstPositional && !args.some((arg) => arg === '--version' || arg === '-v')) {
+      return 'Refusing bare cargo without subcommand';
+    }
+    if (firstPositional && !CARGO_SAFE_SUBCOMMANDS.has(firstPositional)) {
+      return `Refusing disallowed cargo subcommand '${firstPositional}'`;
+    }
+  }
+
+  if (executableName === 'git') {
+    if (!firstPositional && !args.some((arg) => arg === '--version' || arg === '-v')) {
+      return 'Refusing bare git without read-only subcommand';
+    }
+    if (firstPositional && !GIT_SAFE_SUBCOMMANDS.has(firstPositional)) {
+      return `Refusing mutating/remote git subcommand '${firstPositional}'`;
+    }
+  }
+
+  if (executableName === 'go') {
+    if (!firstPositional || !GO_SAFE_SUBCOMMANDS.has(firstPositional)) {
+      return `Refusing disallowed go subcommand '${firstPositional ?? ''}'`;
+    }
+  }
+
+  if (executableName === 'npx') {
+    if (!args.some((arg) => arg === '--no-install' || arg === '--offline')) {
+      return 'Refusing npx without --no-install or --offline';
+    }
+    if (!firstPositional || !NPX_SAFE_TOOLS.has(firstPositional)) {
+      return `Refusing non-allowlisted npx tool '${firstPositional ?? ''}'`;
     }
   }
 
@@ -576,6 +725,9 @@ export function validateAndParseSafeCommand(
   rawCommand: string,
   options?: ActionExecutorOptions,
 ): { canonicalWorkspace: string; executable: string; args: string[] } {
+  if (options?.allowCommandExecution === false) {
+    throw new Error('Remote command execution is disabled by aipaBridge.allowCommandExecution');
+  }
   const cleanWorkspace = workspace.trim();
   if (!cleanWorkspace) {
     throw new Error('Refusing command without an explicit workspace');
@@ -610,8 +762,9 @@ export function validateAndParseSafeCommand(
     throw new Error(`Refusing non-allowlisted executable: ${executable}`);
   }
 
-  if (normalizedBin === 'npx' && !args.some((arg) => arg === '--no-install' || arg === '--offline')) {
-    throw new Error('Refusing npx without --no-install or --offline');
+  const subcommandIssue = validateSubcommandPolicy(normalizedBin, args);
+  if (subcommandIssue) {
+    throw new Error(subcommandIssue);
   }
 
   for (const arg of args) {
@@ -622,6 +775,54 @@ export function validateAndParseSafeCommand(
   }
 
   return { canonicalWorkspace, executable, args };
+}
+
+function isSafeSeatbeltLiteral(value: string): boolean {
+  return value.length > 0 && !/["()\\\r\n\0]/.test(value);
+}
+
+function resolveExecutableOnPath(executable: string): string {
+  const rawPath = process.env.PATH ?? '';
+  for (const dir of rawPath.split(path.delimiter).filter(Boolean)) {
+    const candidate = path.join(dir, executable);
+    try {
+      if (fs.statSync(candidate).isFile()) {
+        return candidate;
+      }
+    } catch {
+      // Continue searching PATH
+    }
+  }
+  return executable;
+}
+
+function buildDarwinSandboxProfile(canonicalWorkspace: string): string | null {
+  if (!isSafeSeatbeltLiteral(canonicalWorkspace)) {
+    return null;
+  }
+  const home = (process.env.HOME ?? '').trim();
+  const deniedReads: string[] = [];
+  if (home && isSafeSeatbeltLiteral(home)) {
+    for (const rel of ['.ssh', '.aws', '.gnupg', '.kube', '.aipa', '.config/gh', '.netrc']) {
+      deniedReads.push(`  (subpath "${path.join(home, rel)}")`);
+    }
+  }
+
+  const readDenyBlock =
+    deniedReads.length > 0 ? `(deny file-read*\n${deniedReads.join('\n')})` : '';
+  return [
+    '(version 1)',
+    '(allow default)',
+    '(deny network-outbound)',
+    readDenyBlock,
+    '(deny file-write*)',
+    '(allow file-write*',
+    `  (subpath "${canonicalWorkspace}")`,
+    '  (subpath "/private/var/folders")',
+    '  (literal "/dev/null"))',
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 function buildSanitizedExecEnv(): NodeJS.ProcessEnv {
@@ -644,12 +845,25 @@ export class NodeActionExecutor implements ActionExecutor {
       command,
       this.options,
     );
-    const { stdout, stderr } = await execFileAsync(executable, args, {
+    const cleanEnv = buildSanitizedExecEnv();
+
+    let spawnBin = executable;
+    let spawnArgs = args;
+    if (process.platform === 'darwin' && fs.existsSync('/usr/bin/sandbox-exec')) {
+      const profile = buildDarwinSandboxProfile(canonicalWorkspace);
+      if (!profile) {
+        throw new Error('Refusing command: workspace path unsafe for OS sandbox profile');
+      }
+      spawnBin = '/usr/bin/sandbox-exec';
+      spawnArgs = ['-p', profile, resolveExecutableOnPath(executable), ...args];
+    }
+
+    const { stdout, stderr } = await execFileAsync(spawnBin, spawnArgs, {
       cwd: canonicalWorkspace,
       shell: false,
       timeout: COMMAND_TIMEOUT_MS,
       maxBuffer: COMMAND_MAX_BUFFER,
-      env: buildSanitizedExecEnv(),
+      env: cleanEnv,
     });
     const combined = [stdout.trim(), stderr.trim()].filter(Boolean).join('\n');
     return combined || `Command completed: ${command}`;

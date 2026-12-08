@@ -11,6 +11,7 @@ interface BridgeConfig {
   autoStart: boolean;
   allowedWorkspaces: string[];
   allowedCommands: string[];
+  allowCommandExecution: boolean;
 }
 
 function readBridgeConfig(): BridgeConfig {
@@ -33,6 +34,7 @@ function readBridgeConfig(): BridgeConfig {
     .get<string[]>('allowedCommands', [])
     .map((entry) => entry.trim())
     .filter(Boolean);
+  const allowCommandExecution = cfg.get<boolean>('allowCommandExecution', true);
 
   return {
     port,
@@ -40,6 +42,7 @@ function readBridgeConfig(): BridgeConfig {
     autoStart,
     allowedWorkspaces,
     allowedCommands,
+    allowCommandExecution,
   };
 }
 
@@ -80,6 +83,7 @@ async function startBridge(): Promise<void> {
   const executor = new NodeActionExecutor({
     allowedWorkspaces: config.allowedWorkspaces,
     allowedCommands: config.allowedCommands,
+    allowCommandExecution: config.allowCommandExecution,
   });
   const runner = new VscodeCopilotRunner(createVscodeLmHost(vscode), executor);
   const server = new BridgeServer({

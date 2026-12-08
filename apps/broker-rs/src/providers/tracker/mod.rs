@@ -161,29 +161,45 @@ pub(crate) fn build_http_client() -> Client {
         .unwrap_or_else(|_| Client::new())
 }
 
-fn sanitize_untrusted_issue_text(raw: &str) -> String {
-    let mut cleaned = String::with_capacity(raw.len());
+fn sanitize_untrusted_issue_text(raw: &str, max_chars: usize) -> String {
+    let mut cleaned = String::with_capacity(raw.len().min(max_chars));
+    let mut count = 0usize;
     for ch in raw.chars() {
+        if count >= max_chars {
+            break;
+        }
         match ch {
-            '\n' | '\t' => cleaned.push(ch),
+            '\n' | '\t' => {
+                cleaned.push(ch);
+                count += 1;
+            }
             c if c.is_control() => {}
-            '<' => cleaned.push_str("&lt;"),
-            '>' => cleaned.push_str("&gt;"),
-            c => cleaned.push(c),
+            '<' => {
+                cleaned.push_str("&lt;");
+                count += 1;
+            }
+            '>' => {
+                cleaned.push_str("&gt;");
+                count += 1;
+            }
+            c => {
+                cleaned.push(c);
+                count += 1;
+            }
         }
     }
     cleaned.trim().to_string()
 }
 
 pub(crate) fn format_dispatch_prompt(item: &TrackerItem) -> String {
-    let key = sanitize_untrusted_issue_text(&item.key);
-    let summary = sanitize_untrusted_issue_text(&item.summary);
-    let status = sanitize_untrusted_issue_text(&item.status);
-    let priority = sanitize_untrusted_issue_text(&item.priority);
+    let key = sanitize_untrusted_issue_text(&item.key, 64);
+    let summary = sanitize_untrusted_issue_text(&item.summary, 200);
+    let status = sanitize_untrusted_issue_text(&item.status, 64);
+    let priority = sanitize_untrusted_issue_text(&item.priority, 64);
     let detail = item
         .description
         .as_deref()
-        .map(sanitize_untrusted_issue_text)
+        .map(|s| sanitize_untrusted_issue_text(s, 2_000))
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "No additional description provided.".to_string());
 

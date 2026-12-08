@@ -262,11 +262,38 @@ describe('resolveWorkspaceTarget and NodeActionExecutor symlink escape preventio
     expect(() => validateAndParseSafeCommand(workspace, 'git --work-tree=../outside status')).toThrow();
     expect(() => validateAndParseSafeCommand(workspace, 'git -C /etc status')).toThrow();
     expect(() => validateAndParseSafeCommand(workspace, 'pnpm dlx evil-pkg')).toThrow();
+    expect(() => validateAndParseSafeCommand(workspace, 'npm install evil-pkg')).toThrow();
+    expect(() => validateAndParseSafeCommand(workspace, 'pnpm add evil-pkg')).toThrow();
+    expect(() => validateAndParseSafeCommand(workspace, 'cargo run --bin evil')).toThrow();
+    expect(() => validateAndParseSafeCommand(workspace, 'git commit -m evil')).toThrow();
+    expect(() => validateAndParseSafeCommand(workspace, 'git push origin main')).toThrow();
     expect(() => validateAndParseSafeCommand(workspace, 'npm exec evil-pkg')).toThrow();
     expect(() => validateAndParseSafeCommand(workspace, 'npx evil-pkg')).toThrow();
     expect(() => validateAndParseSafeCommand(workspace, 'npx --no-install vitest run')).not.toThrow();
-    expect(() => validateAndParseSafeCommand(workspace, 'find . -fprint=/etc/pwn')).toThrow();
+    expect(() => validateAndParseSafeCommand(workspace, 'npm test')).not.toThrow();
+    expect(() => validateAndParseSafeCommand(workspace, 'cargo test --workspace')).not.toThrow();
     await expect(executor.runCommand(outside, 'ls')).rejects.toThrow();
+
+    // Oversized file_edit exceeding PREVIEW_MAX_CHARS (24,000) must not create truncated approval
+    const hugeContent = 'a'.repeat(25_000);
+    const oversizedParsed = parseStructuredCopilotResponse(
+      JSON.stringify({
+        reply: 'Big refactor',
+        proposals: [
+          {
+            kind: 'file_edit',
+            title: 'Huge edit',
+            file_path: 'big.txt',
+            content: hugeContent,
+            risk_level: 'medium',
+          },
+        ],
+      }),
+      workspace,
+      executor,
+    );
+    expect(oversizedParsed.proposals).toHaveLength(0);
+    expect(oversizedParsed.reply).toContain('supera el limite');
   });
 
   it('delimits untrusted user prompts and escapes closing delimiter tags', async () => {

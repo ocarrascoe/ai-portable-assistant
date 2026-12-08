@@ -51,6 +51,11 @@
           },
           "default": [],
           "description": "Optional additional safe command basenames allowed when executing approved developer commands."
+        },
+        "aipaBridge.allowCommandExecution": {
+          "type": "boolean",
+          "default": true,
+          "description": "Allow executing strict allowlisted test/read-only commands after mobile approval. Set false for Q&A and file edits only."
         }
       }
     },

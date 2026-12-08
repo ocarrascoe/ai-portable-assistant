@@ -350,6 +350,8 @@ export class BridgeServer {
 
     const effectiveWorkspace = workspace || this.sessions.get(sessionId)?.workspace || '';
     this.assertWorkspacePermitted(effectiveWorkspace);
+    const untrustedSource =
+      body.untrusted_source === true || prompt.includes('<untrusted_issue_data');
 
     let session = this.sessions.get(sessionId);
     if (session) {
@@ -402,6 +404,7 @@ export class BridgeServer {
     const pendingInteractions: PendingInteraction[] = [];
     for (const proposal of result.proposals) {
       const id = proposal.id?.trim() || `int-${randomUUID()}`;
+      const riskLevel = untrustedSource ? 'high' : proposal.riskLevel ?? 'medium';
       const meta: PendingInteraction = {
         id,
         kind: proposal.kind,
@@ -409,7 +412,7 @@ export class BridgeServer {
         command: proposal.command,
         ...(proposal.file_path ? { file_path: proposal.file_path } : {}),
         ...(proposal.preview ? { preview: proposal.preview } : {}),
-        risk_level: proposal.riskLevel ?? 'medium',
+        risk_level: riskLevel,
       };
       session.pending.set(id, {
         meta,
