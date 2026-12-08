@@ -5,6 +5,8 @@ struct WatchPendingInteractionItem: Identifiable, Decodable, Equatable {
     let kind: String
     let title: String
     let command: String?
+    let filePath: String?
+    let preview: String?
     let riskLevel: String
 
     enum CodingKeys: String, CodingKey {
@@ -12,6 +14,8 @@ struct WatchPendingInteractionItem: Identifiable, Decodable, Equatable {
         case kind
         case title
         case command
+        case filePath = "file_path"
+        case preview
         case riskLevel = "risk_level"
     }
 }
@@ -25,10 +29,11 @@ struct WatchAlertInteraction: Identifiable, Equatable {
     var id: String { "\(sessionId)#\(item.id)" }
 
     var shortSummary: String {
+        let previewText = (item.preview ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let cmd = (item.command ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let raw = cmd.isEmpty ? item.title : cmd
-        if raw.count <= 140 { return raw }
-        return String(raw.prefix(137)) + "..."
+        let raw = !previewText.isEmpty ? previewText : (!cmd.isEmpty ? cmd : item.title)
+        if raw.count <= 260 { return raw }
+        return String(raw.prefix(257)) + "..."
     }
 }
 

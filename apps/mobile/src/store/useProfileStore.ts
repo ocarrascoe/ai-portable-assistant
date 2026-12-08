@@ -6,6 +6,7 @@ import {
   SecurityProfileSchema,
   TrackerProviderSchema,
   createAipaClient,
+  validateBrokerTransportUrl,
   type AgentProvider,
   type CapabilitiesResponse,
   type SecurityProfile,
@@ -94,15 +95,6 @@ function normalizeTrackerAlias(raw: string | null): TrackerProvider | null {
   return null;
 }
 
-function isValidHttpUrl(raw: string): boolean {
-  try {
-    const parsed = new URL(raw);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
-
 export function parseAipaPairingUri(rawUri: string): ParsePairingUriResult {
   const trimmed = rawUri.trim();
   if (!trimmed) {
@@ -126,8 +118,12 @@ export function parseAipaPairingUri(rawUri: string): ParsePairingUriResult {
   const rawAgent = parsed.searchParams.get('agent');
   const rawTracker = parsed.searchParams.get('tracker');
 
-  if (!isValidHttpUrl(rawUrl)) {
-    return { ok: false, error: 'La URL del broker debe usar http:// o https://.' };
+  if (!validateBrokerTransportUrl(rawUrl).ok) {
+    return {
+      ok: false,
+      error:
+        'La URL remota del broker debe usar https:// (http:// solo esta permitido para localhost / 127.0.0.1).',
+    };
   }
   if (!rawToken) {
     return { ok: false, error: 'Falta el token de acceso en el URI.' };
@@ -396,10 +392,10 @@ export function createProfileStore(
         const trimmedUrl = candidate.brokerUrl.trim().replace(/\/+$/, '');
         const trimmedToken = candidate.token.trim();
 
-        if (!isValidHttpUrl(trimmedUrl)) {
-          const error = 'La URL del broker debe empezar por http:// o https://.';
-          set({ lastVerificationError: error, isVerifying: false });
-          return { ok: false, error };
+        const transportCheck = validateBrokerTransportUrl(trimmedUrl);
+        if (!transportCheck.ok) {
+          set({ lastVerificationError: transportCheck.error, isVerifying: false });
+          return { ok: false, error: transportCheck.error };
         }
         if (!trimmedToken) {
           const error = 'El token de acceso es obligatorio.';

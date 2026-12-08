@@ -504,6 +504,11 @@ impl AgentProvider for GitHubCopilotProvider {
                 .get(session_id)
                 .ok_or_else(|| AgentError::SessionNotFound(session_id.to_string()))?;
 
+            if req.approved && !self.allowed_workspaces.is_empty() {
+                resolve_safe_workspace(&self.allowed_workspaces, &stored.session.workspace)
+                    .map_err(|err| AgentError::ProviderFailure(err.to_string()))?;
+            }
+
             let exists = stored
                 .session
                 .pending_interactions

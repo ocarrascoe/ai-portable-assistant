@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import type { PendingInteraction, QuestionAnswerPayload } from '../../api/aipaClient';
 import { confirmBiometricAction } from '../../services/deviceSecurity';
 import { AppTheme } from '../../theme/themes';
@@ -92,8 +92,25 @@ export const AgentInteractionCard: React.FC<Props> = ({ interaction, onRespond }
       {interaction.command ? (
         <View style={s.codeBox}>
           <Text selectable style={s.codeText}>
-            {interaction.command}
+            {interaction.file_path ? `Archivo: ${interaction.file_path}` : interaction.command}
           </Text>
+        </View>
+      ) : interaction.file_path ? (
+        <View style={s.codeBox}>
+          <Text selectable style={s.codeText}>
+            Archivo: {interaction.file_path}
+          </Text>
+        </View>
+      ) : null}
+
+      {interaction.preview && interaction.preview !== interaction.command ? (
+        <View style={s.previewBox}>
+          <Text style={s.previewLabel}>Vista previa del cambio propuesto</Text>
+          <ScrollView nestedScrollEnabled style={s.previewScroll}>
+            <Text selectable style={s.previewText}>
+              {interaction.preview}
+            </Text>
+          </ScrollView>
         </View>
       ) : null}
 
@@ -186,6 +203,29 @@ const createInteractionStyles = (t: AppTheme) => ({
   codeText: {
     color: t.colors.accentPrimary,
     fontSize: 12,
+    fontFamily: 'Menlo',
+  },
+  previewBox: {
+    backgroundColor: t.colors.bgSheet,
+    borderRadius: 10,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: t.colors.borderSubtle,
+    marginBottom: 8,
+    gap: 6,
+  },
+  previewLabel: {
+    color: t.colors.textSecondary,
+    fontSize: 11,
+    fontWeight: '700' as const,
+  },
+  previewScroll: {
+    maxHeight: 220,
+  },
+  previewText: {
+    color: t.colors.textPrimary,
+    fontSize: 11.5,
+    lineHeight: 16,
     fontFamily: 'Menlo',
   },
   busyRow: {

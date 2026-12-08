@@ -48,6 +48,10 @@ pub struct PendingInteraction {
     pub title: String,
     #[serde(default)]
     pub command: Option<String>,
+    #[serde(default)]
+    pub file_path: Option<String>,
+    #[serde(default)]
+    pub preview: Option<String>,
     pub risk_level: String,
     #[serde(default)]
     pub questions: Vec<InteractionQuestion>,

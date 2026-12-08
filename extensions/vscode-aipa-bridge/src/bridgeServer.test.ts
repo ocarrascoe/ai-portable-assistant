@@ -1,4 +1,7 @@
+import fs from 'node:fs';
 import { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BridgeServer, CopilotRunner } from './bridgeServer.js';
 
@@ -16,7 +19,11 @@ describe('BridgeServer', () => {
     }
   });
 
-  async function startTestServer(runner: CopilotRunner, secret = TEST_SECRET): Promise<{
+  async function startTestServer(
+    runner: CopilotRunner,
+    secret = TEST_SECRET,
+    allowedWorkspaces?: string[],
+  ): Promise<{
     server: BridgeServer;
     baseUrl: string;
     address: AddressInfo;
@@ -25,6 +32,7 @@ describe('BridgeServer', () => {
       port: 0,
       secret,
       runner,
+      allowedWorkspaces,
     });
     activeServers.push(server);
     const address = await server.start();
@@ -439,5 +447,67 @@ describe('BridgeServer', () => {
     const nextBody = (await nextPromptRes.json()) as { status: string; reply: string };
     expect(nextBody.status).toBe('idle');
     expect(nextBody.reply).toBe('Follow-up completed cleanly.');
+  });
+
+  it('enforces allowedWorkspaces on /bridge/prompt and returns preview on pending interactions', async () => {
+    const allowedWs = fs.mkdtempSync(path.join(os.tmpdir(), 'aipa-srv-ok-'));
+    const blockedWs = fs.mkdtempSync(path.join(os.tmpdir(), 'aipa-srv-no-'));
+    try {
+      const runner: CopilotRunner = {
+        getModelName: async () => 'copilot-gpt-4o',
+        runPrompt: async () => ({
+          reply: 'Proposed file change',
+          proposals: [
+            {
+              kind: 'file_edit',
+              title: 'Edit config',
+              command: 'config.json',
+              file_path: 'config.json',
+              preview: '--- Modificacion propuesta: config.json ---\n{"safe": true}',
+              riskLevel: 'medium',
+              execute: async () => 'ok',
+            },
+          ],
+        }),
+      };
+
+      const { baseUrl } = await startTestServer(runner, TEST_SECRET, [allowedWs]);
+
+      const blockedRes = await fetch(`${baseUrl}/bridge/prompt`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Bridge-Secret': TEST_SECRET,
+        },
+        body: JSON.stringify({
+          session_id: 'sess-outside',
+          workspace: blockedWs,
+          prompt: 'Run ls',
+        }),
+      });
+      expect(blockedRes.status).toBe(403);
+
+      const allowedRes = await fetch(`${baseUrl}/bridge/prompt`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Bridge-Secret': TEST_SECRET,
+        },
+        body: JSON.stringify({
+          session_id: 'sess-inside',
+          workspace: allowedWs,
+          prompt: 'Update config',
+        }),
+      });
+      expect(allowedRes.status).toBe(200);
+      const allowedBody = (await allowedRes.json()) as {
+        pending_interactions: Array<{ file_path?: string; preview?: string }>;
+      };
+      expect(allowedBody.pending_interactions[0].file_path).toBe('config.json');
+      expect(allowedBody.pending_interactions[0].preview).toContain('"safe": true');
+    } finally {
+      fs.rmSync(allowedWs, { recursive: true, force: true });
+      fs.rmSync(blockedWs, { recursive: true, force: true });
+    }
   });
 });

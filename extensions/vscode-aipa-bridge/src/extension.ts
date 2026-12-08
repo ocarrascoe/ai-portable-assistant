@@ -9,6 +9,8 @@ interface BridgeConfig {
   port: number;
   secret: string;
   autoStart: boolean;
+  allowedWorkspaces: string[];
+  allowedCommands: string[];
 }
 
 function readBridgeConfig(): BridgeConfig {
@@ -18,11 +20,26 @@ function readBridgeConfig(): BridgeConfig {
   const configuredSecret = cfg.get<string>('secret', '').trim();
   const envSecret = (process.env.AIPA_COPILOT_BRIDGE_SECRET ?? '').trim();
   const autoStart = cfg.get<boolean>('autoStart', true);
+  const configuredWorkspaces = cfg
+    .get<string[]>('allowedWorkspaces', [])
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  const openFolderWorkspaces = (vscode.workspace.workspaceFolders ?? []).map(
+    (folder) => folder.uri.fsPath,
+  );
+  const allowedWorkspaces =
+    configuredWorkspaces.length > 0 ? configuredWorkspaces : openFolderWorkspaces;
+  const allowedCommands = cfg
+    .get<string[]>('allowedCommands', [])
+    .map((entry) => entry.trim())
+    .filter(Boolean);
 
   return {
     port,
     secret: configuredSecret || envSecret,
     autoStart,
+    allowedWorkspaces,
+    allowedCommands,
   };
 }
 
@@ -50,11 +67,16 @@ async function startBridge(): Promise<void> {
     return;
   }
 
-  const runner = new VscodeCopilotRunner(createVscodeLmHost(vscode), new NodeActionExecutor());
+  const executor = new NodeActionExecutor({
+    allowedWorkspaces: config.allowedWorkspaces,
+    allowedCommands: config.allowedCommands,
+  });
+  const runner = new VscodeCopilotRunner(createVscodeLmHost(vscode), executor);
   const server = new BridgeServer({
     port: config.port,
     secret: config.secret,
     runner,
+    allowedWorkspaces: config.allowedWorkspaces,
     logger: logLine,
   });
 

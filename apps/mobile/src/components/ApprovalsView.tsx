@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { AgentSession, PendingInteraction } from '../api/aipaClient';
 import type { AppTheme } from '../theme/themes';
 
@@ -57,8 +57,9 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
           <Text style={[styles.title, { color: theme.colors.textPrimary }]}>
             {interaction.title}
           </Text>
-          {interaction.command ? (
+          {interaction.command || interaction.file_path ? (
             <Text
+              selectable
               style={[
                 styles.commandBox,
                 {
@@ -67,8 +68,29 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                 },
               ]}
             >
-              {interaction.command}
+              {interaction.file_path ? `Archivo: ${interaction.file_path}` : interaction.command}
             </Text>
+          ) : null}
+
+          {interaction.preview && interaction.preview !== interaction.command ? (
+            <View
+              style={[
+                styles.previewBox,
+                {
+                  backgroundColor: theme.colors.bgElevated,
+                  borderColor: theme.colors.borderSubtle,
+                },
+              ]}
+            >
+              <Text style={[styles.previewLabel, { color: theme.colors.textSecondary }]}>
+                Vista previa del cambio propuesto
+              </Text>
+              <ScrollView nestedScrollEnabled style={styles.previewScroll}>
+                <Text selectable style={[styles.previewText, { color: theme.colors.textPrimary }]}>
+                  {interaction.preview}
+                </Text>
+              </ScrollView>
+            </View>
           ) : null}
 
           <View style={styles.actionsRow}>
@@ -125,6 +147,24 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     fontFamily: 'Courier',
     fontSize: 12,
+  },
+  previewBox: {
+    padding: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: 6,
+  },
+  previewLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  previewScroll: {
+    maxHeight: 220,
+  },
+  previewText: {
+    fontFamily: 'Courier',
+    fontSize: 11.5,
+    lineHeight: 16,
   },
   mutedText: { fontSize: 13 },
   actionsRow: { flexDirection: 'row', gap: 8, marginTop: 4 },

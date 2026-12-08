@@ -17,7 +17,8 @@
       "bundleIdentifier": "dev.aipa.assistant",
       "infoPlist": {
         "NSAppTransportSecurity": {
-          "NSAllowsArbitraryLoads": true
+          "NSAllowsArbitraryLoads": false,
+          "NSAllowsLocalNetworking": true
         },
         "NSLocalNetworkUsageDescription": "AIPA usa la red local o tu tunel seguro para conectarse con tu broker.",
         "NSMicrophoneUsageDescription": "AIPA necesita acceso al microfono para dictar comandos de voz.",

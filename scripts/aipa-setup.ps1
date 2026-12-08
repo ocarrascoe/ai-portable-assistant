@@ -127,11 +127,12 @@ function Check-TailscaleAndNtfy {
     }
 }
 
-function Read-BridgeSecretFromEnv([string]$EnvFile) {
+function Read-EnvValueFromFile([string]$EnvFile, [string]$VarName) {
+    $prefix = "$VarName="
     foreach ($rawLine in (Get-Content -LiteralPath $EnvFile -Encoding UTF8)) {
         $line = $rawLine.Trim()
-        if ($line.StartsWith("AIPA_COPILOT_BRIDGE_SECRET=")) {
-            $rhs = $line.Substring("AIPA_COPILOT_BRIDGE_SECRET=".Length).Trim()
+        if ($line.StartsWith($prefix)) {
+            $rhs = $line.Substring($prefix.Length).Trim()
             if ($rhs.StartsWith("'") -and $rhs.EndsWith("'") -and $rhs.Length -ge 2) {
                 return $rhs.Substring(1, $rhs.Length - 2).Replace("'\''", "'")
             }
@@ -173,10 +174,15 @@ function Install-VscodeBridge {
         return
     }
 
-    $secret = Read-BridgeSecretFromEnv $envFile
+    $secret = Read-EnvValueFromFile $envFile "AIPA_COPILOT_BRIDGE_SECRET"
     if ([string]::IsNullOrWhiteSpace($secret)) {
         Write-Host "[WARN] AIPA_COPILOT_BRIDGE_SECRET is empty in $envFile; skipped settings.json sync."
         return
+    }
+    $rawWorkspaces = Read-EnvValueFromFile $envFile "AIPA_ALLOWED_WORKSPACES"
+    $allowedWorkspaces = @()
+    if (-not [string]::IsNullOrWhiteSpace($rawWorkspaces)) {
+        $allowedWorkspaces = @($rawWorkspaces.Split([System.IO.Path]::PathSeparator) | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     }
 
     $settingsPath = Join-Path $env:APPDATA "Code\User\settings.json"
@@ -199,6 +205,9 @@ function Install-VscodeBridge {
     $settingsObj["aipaBridge.secret"] = $secret
     $settingsObj["aipaBridge.port"] = 8766
     $settingsObj["aipaBridge.autoStart"] = $true
+    if ($allowedWorkspaces.Count -gt 0) {
+        $settingsObj["aipaBridge.allowedWorkspaces"] = $allowedWorkspaces
+    }
 
     $jsonText = ($settingsObj | ConvertTo-Json -Depth 10)
     $tmpPath = "$settingsPath.tmp"

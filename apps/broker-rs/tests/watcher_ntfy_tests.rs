@@ -280,6 +280,8 @@ async fn initial_poll_seeds_state_without_sending_pushes() {
                 kind: "command".to_string(),
                 title: "Run tests".to_string(),
                 command: Some("cargo test".to_string()),
+                file_path: None,
+                preview: Some("cargo test".to_string()),
                 risk_level: "medium".to_string(),
                 questions: Vec::new(),
             }],
@@ -542,6 +544,8 @@ async fn waiting_interaction_sends_priority_5_once_until_cleared() {
         kind: "command".to_string(),
         title: "Execute migration".to_string(),
         command: Some("cargo test".to_string()),
+        file_path: None,
+        preview: Some("cargo test".to_string()),
         risk_level: "high".to_string(),
         questions: Vec::new(),
     };

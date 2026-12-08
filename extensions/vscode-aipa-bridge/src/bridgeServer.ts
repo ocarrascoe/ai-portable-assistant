@@ -1,6 +1,8 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import fs from 'node:fs';
 import http, { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { AddressInfo } from 'node:net';
+import path from 'node:path';
 
 export type SessionStatus = 'idle' | 'running' | 'waiting' | 'error';
 
@@ -9,6 +11,8 @@ export interface PendingInteraction {
   kind: string;
   title: string;
   command?: string;
+  file_path?: string;
+  preview?: string;
   risk_level: string;
 }
 
@@ -26,6 +30,8 @@ export interface ProposedAction {
   kind: 'command' | 'file_edit' | string;
   title: string;
   command?: string;
+  file_path?: string;
+  preview?: string;
   riskLevel?: 'low' | 'medium' | 'high' | string;
   execute: () => Promise<string | void>;
 }
@@ -51,6 +57,7 @@ export interface BridgeServerOptions {
   port: number;
   secret: string;
   runner: CopilotRunner;
+  allowedWorkspaces?: string[];
   logger?: (message: string) => void;
 }
 
@@ -145,6 +152,7 @@ export class BridgeServer {
   private readonly port: number;
   private secret: string;
   private readonly runner: CopilotRunner;
+  private readonly allowedWorkspaces: string[];
   private readonly logger: (message: string) => void;
   private readonly sessions = new Map<string, InternalSession>();
   private server: Server | null = null;
@@ -153,7 +161,38 @@ export class BridgeServer {
     this.port = options.port;
     this.secret = options.secret;
     this.runner = options.runner;
+    this.allowedWorkspaces = (options.allowedWorkspaces ?? [])
+      .map((entry) => entry.trim())
+      .filter(Boolean);
     this.logger = options.logger ?? (() => undefined);
+  }
+
+  private assertWorkspacePermitted(workspace: string): void {
+    if (this.allowedWorkspaces.length === 0) {
+      return;
+    }
+    const clean = workspace.trim();
+    if (!clean) {
+      throw new HttpError(403, 'Workspace is required when allowedWorkspaces is configured');
+    }
+    let canonicalTarget: string;
+    try {
+      canonicalTarget = fs.realpathSync(path.resolve(clean));
+    } catch {
+      throw new HttpError(403, `Workspace is outside allowedWorkspaces: ${clean}`);
+    }
+    const allowed = this.allowedWorkspaces.some((root) => {
+      try {
+        const canonicalRoot = fs.realpathSync(path.resolve(root));
+        const rel = path.relative(canonicalRoot, canonicalTarget);
+        return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+      } catch {
+        return false;
+      }
+    });
+    if (!allowed) {
+      throw new HttpError(403, `Workspace is outside allowedWorkspaces: ${clean}`);
+    }
   }
 
   updateSecret(nextSecret: string): void {
@@ -297,6 +336,9 @@ export class BridgeServer {
       throw new HttpError(400, 'session_id and prompt must be non-empty strings');
     }
 
+    const effectiveWorkspace = workspace || this.sessions.get(sessionId)?.workspace || '';
+    this.assertWorkspacePermitted(effectiveWorkspace);
+
     let session = this.sessions.get(sessionId);
     if (session) {
       if (session.status === 'waiting' || session.pending.size > 0) {
@@ -344,6 +386,8 @@ export class BridgeServer {
         kind: proposal.kind,
         title: proposal.title,
         command: proposal.command,
+        ...(proposal.file_path ? { file_path: proposal.file_path } : {}),
+        ...(proposal.preview ? { preview: proposal.preview } : {}),
         risk_level: proposal.riskLevel ?? 'medium',
       };
       session.pending.set(id, {
@@ -391,6 +435,7 @@ export class BridgeServer {
     let executionFailed = false;
 
     if (approved) {
+      this.assertWorkspacePermitted(session.workspace);
       try {
         const output = await queued.execute();
         reply =

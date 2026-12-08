@@ -61,7 +61,8 @@ module.exports = ({ config }) => {
 
   nextConfig = withInfoPlist(nextConfig, (mod) => {
     mod.modResults.NSAppTransportSecurity = {
-      NSAllowsArbitraryLoads: true,
+      NSAllowsArbitraryLoads: false,
+      NSAllowsLocalNetworking: true,
     };
     mod.modResults.NSLocalNetworkUsageDescription =
       'AIPA usa la red local o tu tunel seguro para conectarse con tu broker.';

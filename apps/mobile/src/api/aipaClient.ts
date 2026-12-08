@@ -59,6 +59,8 @@ export const PendingInteractionSchema = z.object({
   kind: z.string(),
   title: z.string(),
   command: z.string().nullable().optional(),
+  file_path: z.string().nullable().optional(),
+  preview: z.string().nullable().optional(),
   risk_level: z.string(),
   questions: z.array(InteractionQuestionSchema).default([]),
 });
@@ -403,6 +405,34 @@ function normalizeBaseUrl(raw: string): string {
   return raw.trim().replace(/\/+$/, '');
 }
 
+export function isLoopbackHostname(hostname: string): boolean {
+  const clean = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  return clean === 'localhost' || clean === '127.0.0.1' || clean === '::1';
+}
+
+export function validateBrokerTransportUrl(
+  raw: string,
+): { ok: true; url: string } | { ok: false; error: string } {
+  const normalized = normalizeBaseUrl(raw);
+  let parsed: URL;
+  try {
+    parsed = new URL(normalized);
+  } catch {
+    return { ok: false, error: 'La URL del broker no tiene un formato valido.' };
+  }
+  if (parsed.protocol === 'https:') {
+    return { ok: true, url: normalized };
+  }
+  if (parsed.protocol === 'http:' && isLoopbackHostname(parsed.hostname)) {
+    return { ok: true, url: normalized };
+  }
+  return {
+    ok: false,
+    error:
+      'Transporte inseguro bloqueado: usa https:// para conexiones remotas (http:// solo esta permitido para localhost / 127.0.0.1).',
+  };
+}
+
 function parseJsonErrorBody(status: number, rawText: string): AipaApiError {
   try {
     const raw = JSON.parse(rawText) as {
@@ -576,6 +606,11 @@ export function createAipaClient(
     init?: RequestInit,
     includeAuth = true,
   ): Promise<T> {
+    const transportCheck = validateBrokerTransportUrl(baseUrl);
+    if (!transportCheck.ok) {
+      throw new AipaApiError(transportCheck.error, 0, 'insecure_transport');
+    }
+
     const headers: Record<string, string> = {
       Accept: 'application/json',
       'X-Device-Id': deviceId,
@@ -814,6 +849,11 @@ export function createAipaClient(
     },
 
     subscribeStateStream: (onEvent, onError) => {
+      const transportCheck = validateBrokerTransportUrl(baseUrl);
+      if (!transportCheck.ok) {
+        onError?.(new AipaApiError(transportCheck.error, 0, 'insecure_transport'));
+        return () => {};
+      }
       const controller = new AbortController();
       let activeXhr: XMLHttpRequest | null = null;
       let cancelled = false;

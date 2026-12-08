@@ -174,17 +174,23 @@ env_path = Path(os.environ["AIPA_ENV_PATH"])
 settings_path = Path(os.environ["AIPA_VSCODE_SETTINGS"])
 
 secret = ""
+allowed_workspaces_raw = ""
 for raw_line in env_path.read_text(encoding="utf-8").splitlines():
     line = raw_line.strip()
     if line.startswith("AIPA_COPILOT_BRIDGE_SECRET="):
         rhs = line.split("=", 1)[1].strip()
         parts = shlex.split(rhs)
         secret = parts[0] if parts else rhs.strip("'\"")
-        break
+    elif line.startswith("AIPA_ALLOWED_WORKSPACES="):
+        rhs = line.split("=", 1)[1].strip()
+        parts = shlex.split(rhs)
+        allowed_workspaces_raw = parts[0] if parts else rhs.strip("'\"")
 
 if not secret:
     print("[WARN] AIPA_COPILOT_BRIDGE_SECRET is empty in .env; skipped settings.json update.")
     sys.exit(0)
+
+allowed_workspaces = [w.strip() for w in allowed_workspaces_raw.split(os.pathsep) if w.strip()]
 
 data = {}
 if settings_path.exists():
@@ -205,6 +211,8 @@ if settings_path.exists():
 data["aipaBridge.secret"] = secret
 data["aipaBridge.port"] = 8766
 data["aipaBridge.autoStart"] = True
+if allowed_workspaces:
+    data["aipaBridge.allowedWorkspaces"] = allowed_workspaces
 
 tmp = settings_path.with_suffix(".json.tmp")
 tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")

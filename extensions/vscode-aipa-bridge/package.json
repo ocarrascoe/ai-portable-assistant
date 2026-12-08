@@ -35,6 +35,22 @@
           "type": "boolean",
           "default": true,
           "description": "Automatically start the loopback bridge server when VS Code activates."
+        },
+        "aipaBridge.allowedWorkspaces": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Canonical workspace directories permitted for Copilot prompts, file edits, and command execution."
+        },
+        "aipaBridge.allowedCommands": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Optional additional safe command basenames allowed when executing approved developer commands."
         }
       }
     },

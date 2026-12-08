@@ -461,4 +461,33 @@ describe('routine Watch sync payload preservation', () => {
     }
     expect(resolveTargetDevices(null)).toEqual(DEFAULT_TARGET_DEVICES);
   });
+
+  it('rejects non-loopback cleartext http:// URLs while allowing https:// and localhost http://', async () => {
+    const { createProfileStore, parseAipaPairingUri } = await import('../src/store/useProfileStore');
+    const { createAipaClient, validateBrokerTransportUrl } = await import('../src/api/aipaClient');
+
+    const badUri =
+      'aipa://pair?url=http%3A%2F%2F192.168.1.44%3A8765&token=tok-1&profile=enterprise_safe&agent=copilot&tracker=jira';
+    expect(parseAipaPairingUri(badUri).ok).toBe(false);
+    expect(validateBrokerTransportUrl('http://corp-pc.local:8765').ok).toBe(false);
+    expect(validateBrokerTransportUrl('http://127.0.0.1:8765').ok).toBe(true);
+    expect(validateBrokerTransportUrl('http://localhost:8765').ok).toBe(true);
+    expect(validateBrokerTransportUrl('https://corp-pc.tailnet.ts.net').ok).toBe(true);
+
+    const store = createProfileStore();
+    const res = await store.getState().verifyAndSaveCandidate({
+      label: 'Unsafe LAN',
+      brokerUrl: 'http://192.168.1.44:8765',
+      token: 'tok-1',
+      profile: 'personal',
+      agentProvider: 'copilot',
+      trackerProvider: 'none',
+    });
+    expect(res.ok).toBe(false);
+
+    const badClient = createAipaClient('http://192.168.1.44:8765', 'tok-1');
+    await expect(badClient.checkHealth()).rejects.toMatchObject({
+      code: 'insecure_transport',
+    });
+  });
 });

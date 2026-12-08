@@ -29,6 +29,20 @@ final class WatchBrokerClient {
         url.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
     }
 
+    private func validatedUrl(_ rawUrl: String) throws -> URL {
+        guard let url = URL(string: rawUrl), let scheme = url.scheme?.lowercased() else {
+            throw WatchBrokerError.serverError("URL del broker invalida")
+        }
+        if scheme == "https" {
+            return url
+        }
+        let host = (url.host ?? "").lowercased()
+        if scheme == "http" && (host == "localhost" || host == "127.0.0.1" || host == "::1") {
+            return url
+        }
+        throw WatchBrokerError.serverError("Transporte inseguro bloqueado: usa https:// para conexiones remotas.")
+    }
+
     private func authorizedRequest(url: URL, method: String, token: String) -> URLRequest {
         var req = URLRequest(url: url)
         req.httpMethod = method
@@ -39,9 +53,7 @@ final class WatchBrokerClient {
 
     func fetchCapabilities(config: WatchBridgeConfig) async throws -> WatchCapabilitiesResponse {
         guard config.hasCredentials else { throw WatchBrokerError.missingCredentials }
-        guard let url = URL(string: "\(cleanBase(config.brokerUrl))/v1/capabilities") else {
-            throw WatchBrokerError.serverError("URL del broker invalida")
-        }
+        let url = try validatedUrl("\(cleanBase(config.brokerUrl))/v1/capabilities")
         let req = authorizedRequest(url: url, method: "GET", token: config.aipaToken)
         let (data, resp) = try await session.data(for: req)
         if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
@@ -52,9 +64,7 @@ final class WatchBrokerClient {
 
     func fetchSessions(config: WatchBridgeConfig) async throws -> [WatchAgentSession] {
         guard config.hasCredentials else { throw WatchBrokerError.missingCredentials }
-        guard let url = URL(string: "\(cleanBase(config.brokerUrl))/v1/agents/sessions") else {
-            throw WatchBrokerError.serverError("URL del broker invalida")
-        }
+        let url = try validatedUrl("\(cleanBase(config.brokerUrl))/v1/agents/sessions")
         let req = authorizedRequest(url: url, method: "GET", token: config.aipaToken)
         let (data, resp) = try await session.data(for: req)
         if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
@@ -67,9 +77,7 @@ final class WatchBrokerClient {
     func fetchTranscript(config: WatchBridgeConfig, sessionId: String, limit: Int = 10) async throws -> WatchTranscriptPayload {
         guard config.hasCredentials else { throw WatchBrokerError.missingCredentials }
         let encodedId = sessionId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sessionId
-        guard let url = URL(string: "\(cleanBase(config.brokerUrl))/v1/agents/sessions/\(encodedId)/transcript?limit=\(limit)") else {
-            throw WatchBrokerError.serverError("URL de sesion invalida")
-        }
+        let url = try validatedUrl("\(cleanBase(config.brokerUrl))/v1/agents/sessions/\(encodedId)/transcript?limit=\(limit)")
         let req = authorizedRequest(url: url, method: "GET", token: config.aipaToken)
         let (data, resp) = try await session.data(for: req)
         if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
@@ -82,9 +90,7 @@ final class WatchBrokerClient {
         if config.safeReadOnlyMode { throw WatchBrokerError.readOnlyLocked }
         guard config.hasCredentials else { throw WatchBrokerError.missingCredentials }
         let encodedId = sessionId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sessionId
-        guard let url = URL(string: "\(cleanBase(config.brokerUrl))/v1/agents/sessions/\(encodedId)/stop") else {
-            throw WatchBrokerError.serverError("URL invalida")
-        }
+        let url = try validatedUrl("\(cleanBase(config.brokerUrl))/v1/agents/sessions/\(encodedId)/stop")
         let req = authorizedRequest(url: url, method: "POST", token: config.aipaToken)
         let (_, resp) = try await session.data(for: req)
         if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
@@ -96,9 +102,7 @@ final class WatchBrokerClient {
         if config.safeReadOnlyMode { throw WatchBrokerError.readOnlyLocked }
         guard config.hasCredentials else { throw WatchBrokerError.missingCredentials }
         let encodedId = sessionId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sessionId
-        guard let url = URL(string: "\(cleanBase(config.brokerUrl))/v1/agents/sessions/\(encodedId)/messages") else {
-            throw WatchBrokerError.serverError("URL de sesion invalida")
-        }
+        let url = try validatedUrl("\(cleanBase(config.brokerUrl))/v1/agents/sessions/\(encodedId)/messages")
         var req = authorizedRequest(url: url, method: "POST", token: config.aipaToken)
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONSerialization.data(withJSONObject: ["message": message])
@@ -118,9 +122,7 @@ final class WatchBrokerClient {
         if config.safeReadOnlyMode { throw WatchBrokerError.readOnlyLocked }
         guard config.hasCredentials else { throw WatchBrokerError.missingCredentials }
         let encodedId = sessionId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sessionId
-        guard let url = URL(string: "\(cleanBase(config.brokerUrl))/v1/agents/sessions/\(encodedId)/interactions/respond") else {
-            throw WatchBrokerError.serverError("URL de respuesta invalida")
-        }
+        let url = try validatedUrl("\(cleanBase(config.brokerUrl))/v1/agents/sessions/\(encodedId)/interactions/respond")
         var req = authorizedRequest(url: url, method: "POST", token: config.aipaToken)
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         var payload: [String: Any] = [
@@ -139,9 +141,7 @@ final class WatchBrokerClient {
 
     func fetchTrackerItems(config: WatchBridgeConfig) async throws -> WatchTrackersResponse {
         guard config.hasCredentials else { throw WatchBrokerError.missingCredentials }
-        guard let url = URL(string: "\(cleanBase(config.brokerUrl))/v1/trackers/items") else {
-            throw WatchBrokerError.serverError("URL de tracker invalida")
-        }
+        let url = try validatedUrl("\(cleanBase(config.brokerUrl))/v1/trackers/items")
         let req = authorizedRequest(url: url, method: "GET", token: config.aipaToken)
         let (data, resp) = try await session.data(for: req)
         if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
@@ -154,9 +154,7 @@ final class WatchBrokerClient {
         if config.safeReadOnlyMode { throw WatchBrokerError.readOnlyLocked }
         guard config.hasCredentials else { throw WatchBrokerError.missingCredentials }
         let encodedId = itemId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? itemId
-        guard let url = URL(string: "\(cleanBase(config.brokerUrl))/v1/trackers/items/\(encodedId)/dispatch") else {
-            throw WatchBrokerError.serverError("URL de despacho invalida")
-        }
+        let url = try validatedUrl("\(cleanBase(config.brokerUrl))/v1/trackers/items/\(encodedId)/dispatch")
         var req = authorizedRequest(url: url, method: "POST", token: config.aipaToken)
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         var body: [String: Any] = [:]
@@ -173,9 +171,7 @@ final class WatchBrokerClient {
 
     func transcribeAudioFile(config: WatchBridgeConfig, fileURL: URL) async throws -> String {
         guard config.hasCredentials else { throw WatchBrokerError.missingCredentials }
-        guard let url = URL(string: "\(cleanBase(config.brokerUrl))/v1/audio/transcribe") else {
-            throw WatchBrokerError.serverError("URL de transcripcion invalida")
-        }
+        let url = try validatedUrl("\(cleanBase(config.brokerUrl))/v1/audio/transcribe")
         let boundary = "AipaWatch-\(UUID().uuidString)"
         var req = authorizedRequest(url: url, method: "POST", token: config.aipaToken)
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
