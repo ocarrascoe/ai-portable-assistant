@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import type { PendingInteraction, QuestionAnswerPayload } from '../../api/aipaClient';
-import { confirmBiometricAction } from '../../services/deviceSecurity';
+import {
+  confirmBiometricAction,
+  interactionRequiresBiometric,
+} from '../../services/deviceSecurity';
 import { AppTheme } from '../../theme/themes';
 import { useThemedStyles } from '../../theme/useAppTheme';
 import { AgentQuestionCard } from './AgentQuestionCard';
@@ -48,20 +51,16 @@ export const AgentInteractionCard: React.FC<Props> = ({ interaction, onRespond }
     );
   }
 
-  const requiresBiometric =
-    interaction.risk_level === 'high' ||
-    interaction.kind === 'deploy' ||
-    interaction.kind === 'run_command' ||
-    interaction.kind === 'permission';
+  const requiresBiometric = interactionRequiresBiometric(interaction);
 
   const handleAction = async (approved: boolean) => {
     if (busy) return;
     if (approved && requiresBiometric) {
       const ok = await confirmBiometricAction(
         interaction.risk_level === 'high'
-          ? 'Autorizar comando de alto riesgo'
-          : 'Autorizar ejecucion en tu workstation',
-        interaction.command || interaction.title,
+          ? 'Autorizar accion de alto riesgo'
+          : 'Autorizar ejecucion o edicion en tu workstation',
+        interaction.file_path ? `Archivo: ${interaction.file_path}` : interaction.command || interaction.title,
       );
       if (!ok) return;
     }

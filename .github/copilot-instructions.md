@@ -29,6 +29,7 @@ Ask the user one short, structured batch of questions if they have not already a
 3. **Allowed workspaces**: directory path(s) the mobile app can inspect/control (default: current repository path). Note: on Windows pass semicolon-separated (`;`) paths when multiple workspaces are used; on macOS/Linux use colon (`:`).
 4. **Issue tracker**: `none` (default), `local_markdown` (`ROADMAP.md`), or `jira` (`notion` is disallowed under `enterprise_safe`).
 5. **Voice input (optional)**: whether they want local offline `whisper-cli` + `ffmpeg` + `ggml-small.bin`.
+6. **Remote command mode (Windows workstations)**: ask whether they want allowlisted test/read commands enabled or Q&A + reviewed `file_edit`s only (pass `-DisableRemoteCommands` to `-InstallBridge` on corporate Windows since OS-level Seatbelt isolation applies only to macOS).
 
 ### Step 2: Guide User Through Required Manual Installations & Logins
 Before moving on, inspect `--check` output and clearly guide the user step-by-step on any missing prerequisite that requires OS permissions, SSO login, or a mobile app:

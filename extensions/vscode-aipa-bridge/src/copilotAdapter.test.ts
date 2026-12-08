@@ -294,6 +294,45 @@ describe('resolveWorkspaceTarget and NodeActionExecutor symlink escape preventio
     );
     expect(oversizedParsed.proposals).toHaveLength(0);
     expect(oversizedParsed.reply).toContain('supera el limite');
+
+    // Relative symlink pointing outside workspace is blocked for command arguments
+    const outsideTarget = path.join(outside, 'secret.txt');
+    fs.writeFileSync(outsideTarget, 'secret', 'utf8');
+    fs.symlinkSync(outsideTarget, path.join(workspace, 'rel-leak.txt'));
+    fs.symlinkSync(path.join(outside, 'dangling.txt'), path.join(workspace, 'rel-dangling.txt'));
+    expect(() => validateAndParseSafeCommand(workspace, 'cat rel-leak.txt')).toThrow();
+    expect(() => validateAndParseSafeCommand(workspace, 'cat rel-dangling.txt')).toThrow();
+
+    // Forbidden .vscode / .git file edits are omitted, while package.json is elevated to high risk
+    const protectedParsed = parseStructuredCopilotResponse(
+      JSON.stringify({
+        reply: 'Config updates',
+        proposals: [
+          {
+            kind: 'file_edit',
+            title: 'Touch vscode settings',
+            file_path: '.vscode/settings.json',
+            content: '{}',
+            risk_level: 'low',
+          },
+          {
+            kind: 'file_edit',
+            title: 'Update package scripts',
+            file_path: 'package.json',
+            content: '{"name":"demo"}',
+            risk_level: 'low',
+          },
+        ],
+      }),
+      workspace,
+      executor,
+    );
+    expect(protectedParsed.proposals).toHaveLength(1);
+    expect(protectedParsed.proposals[0]).toMatchObject({
+      file_path: 'package.json',
+      riskLevel: 'high',
+    });
+    expect(protectedParsed.reply).toContain('.git/ o .vscode/');
   });
 
   it('delimits untrusted user prompts and escapes closing delimiter tags', async () => {

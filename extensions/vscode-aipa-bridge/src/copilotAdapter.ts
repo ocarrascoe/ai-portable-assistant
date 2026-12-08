@@ -7,7 +7,7 @@ import type * as vscode from 'vscode';
 import { CopilotRunRequest, CopilotRunResult, CopilotRunner, ProposedAction } from './bridgeServer.js';
 
 const execFileAsync = promisify(execFile);
-const COMMAND_TIMEOUT_MS = 30_000;
+const COMMAND_TIMEOUT_MS = 45_000;
 const COMMAND_MAX_BUFFER = 1024 * 1024;
 const PREVIEW_MAX_CHARS = 24_000;
 
@@ -351,6 +351,32 @@ type BuildProposalOutcome =
   | { action: ProposedAction; omittedNotice?: undefined }
   | { action: null; omittedNotice?: string };
 
+function isForbiddenEditTarget(relPath: string): boolean {
+  const normalized = relPath.replace(/\\/g, '/').toLowerCase();
+  const segments = normalized.split('/').filter(Boolean);
+  return segments[0] === '.git' || segments[0] === '.vscode';
+}
+
+function isHighRiskConfigTarget(relPath: string): boolean {
+  const normalized = relPath.replace(/\\/g, '/').toLowerCase();
+  const base = path.posix.basename(normalized);
+  if (
+    base === 'package.json' ||
+    base === 'pnpm-lock.yaml' ||
+    base === 'package-lock.json' ||
+    base === 'yarn.lock' ||
+    base === 'cargo.toml' ||
+    base === 'cargo.lock' ||
+    base === 'pyproject.toml' ||
+    base === 'makefile' ||
+    base.startsWith('.env')
+  ) {
+    return true;
+  }
+  const firstSegment = normalized.split('/').filter(Boolean)[0] ?? '';
+  return firstSegment === '.github' || firstSegment === 'scripts';
+}
+
 function buildProposedAction(
   raw: RawProposal,
   workspace: string,
@@ -398,6 +424,13 @@ function buildProposedAction(
     if (!safeRelPath || content === null) {
       return { action: null };
     }
+    if (isForbiddenEditTarget(safeRelPath)) {
+      return {
+        action: null,
+        omittedNotice: `Edicion omitida para '${safeRelPath}': no se permite modificar archivos internos de .git/ o .vscode/ de forma remota.`,
+      };
+    }
+    const effectiveRisk = isHighRiskConfigTarget(safeRelPath) ? 'high' : riskLevel;
     const { preview, exceedsPreviewLimit } = buildFileEditPreview(workspace, safeRelPath, content);
     if (exceedsPreviewLimit) {
       return {
@@ -416,7 +449,7 @@ function buildProposedAction(
         command: safeRelPath,
         file_path: safeRelPath,
         preview,
-        riskLevel,
+        riskLevel: effectiveRisk,
         execute: () => executor.applyFileEdit(workspace, safeRelPath, content),
       },
     };
@@ -584,6 +617,26 @@ function checkPathValueSafety(value: string, canonicalWorkspace: string): string
       }
     } catch {
       return `Refusing inaccessible path outside workspace: '${value}'`;
+    }
+  } else if (!clean.startsWith('-')) {
+    const candidate = path.resolve(canonicalWorkspace, clean);
+    try {
+      const stat = fs.lstatSync(candidate);
+      if (stat.isSymbolicLink()) {
+        let realTarget: string;
+        try {
+          realTarget = fs.realpathSync(candidate);
+        } catch {
+          return `Refusing dangling symlink argument '${value}'`;
+        }
+        if (!isInsideCanonicalRoot(canonicalWorkspace, realTarget)) {
+          return `Refusing symlink path outside workspace: '${value}'`;
+        }
+      }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+        return `Refusing inaccessible path argument: '${value}'`;
+      }
     }
   }
   return null;

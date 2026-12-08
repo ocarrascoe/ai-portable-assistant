@@ -5,6 +5,7 @@ param(
     [switch]$DownloadWhisperModel,
     [switch]$InstallBridge,
     [switch]$InstallService,
+    [switch]$DisableRemoteCommands,
     [string]$AipaHome = $(Join-Path $env:USERPROFILE ".aipa"),
     [switch]$Help,
     [Parameter(ValueFromRemainingArguments = $true)]
@@ -31,8 +32,9 @@ Deterministic Windows workstation setup for AI Portable Assistant (AIPA).
 Options:
   -Check                 Run non-destructive environment diagnostics (Tailscale, ntfy, tools)
   -DownloadWhisperModel  Download offline Whisper ggml-small.bin to %USERPROFILE%\.aipa\models\
-  -InstallBridge         Build vscode-aipa-bridge, install into %USERPROFILE%\.vscode\extensions\, sync secret
-  -InstallService        Register & start a user-level Scheduled Task ('AIPA Broker')
+  -InstallBridge           Build vscode-aipa-bridge, install into %USERPROFILE%\.vscode\extensions\, sync secret
+  -DisableRemoteCommands   With -InstallBridge: disable remote command execution (Q&A + file edits only)
+  -InstallService          Register & start a user-level Scheduled Task ('AIPA Broker')
   -AipaHome <DIR>        Target config directory (default: %USERPROFILE%\.aipa)
   -Help                  Show this help message
   [setup options...]     Forwarded to aipa-broker.exe setup (e.g. --non-interactive --profile enterprise_safe)
@@ -205,6 +207,12 @@ function Install-VscodeBridge {
     $settingsObj["aipaBridge.secret"] = $secret
     $settingsObj["aipaBridge.port"] = 8766
     $settingsObj["aipaBridge.autoStart"] = $true
+    if ($DisableRemoteCommands) {
+        $settingsObj["aipaBridge.allowCommandExecution"] = $false
+        Write-Host "[INFO] Windows safe mode: aipaBridge.allowCommandExecution set to false (Q&A + reviewed file_edits only)."
+    } else {
+        Write-Host "[INFO] Windows lacks macOS Seatbelt OS isolation; re-run -InstallBridge -DisableRemoteCommands for Q&A + file_edit only mode."
+    }
     if ($allowedWorkspaces.Count -gt 0) {
         $settingsObj["aipaBridge.allowedWorkspaces"] = $allowedWorkspaces
     }

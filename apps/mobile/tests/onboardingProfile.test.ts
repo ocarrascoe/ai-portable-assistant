@@ -490,4 +490,14 @@ describe('routine Watch sync payload preservation', () => {
       code: 'insecure_transport',
     });
   });
+
+  it('requires biometric confirmation for Copilot commands, file edits, and high-risk actions', async () => {
+    const { interactionRequiresBiometric } = await import('../src/services/biometricPolicy');
+
+    expect(interactionRequiresBiometric({ kind: 'command', risk_level: 'low' })).toBe(true);
+    expect(interactionRequiresBiometric({ kind: 'file_edit', risk_level: 'medium' })).toBe(true);
+    expect(interactionRequiresBiometric({ kind: 'run_command', risk_level: 'low' })).toBe(true);
+    expect(interactionRequiresBiometric({ kind: 'confirm', risk_level: 'high' })).toBe(true);
+    expect(interactionRequiresBiometric({ kind: 'ask_question', risk_level: 'normal' })).toBe(false);
+  });
 });

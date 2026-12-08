@@ -66,6 +66,8 @@ function confirmViaAlert(title: string, message: string): Promise<boolean> {
   });
 }
 
+export { interactionRequiresBiometric } from './biometricPolicy';
+
 export async function confirmBiometricAction(
   promptMessage: string,
   detailText = '',

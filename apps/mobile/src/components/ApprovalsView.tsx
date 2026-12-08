@@ -1,6 +1,10 @@
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { AgentSession, PendingInteraction } from '../api/aipaClient';
+import {
+  confirmBiometricAction,
+  interactionRequiresBiometric,
+} from '../services/deviceSecurity';
 import type { AppTheme } from '../theme/themes';
 
 export interface SessionPendingApproval {
@@ -20,7 +24,21 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   approvals,
   busy,
   onRespond,
-}) => (
+}) => {
+  const handleApprove = async (sessionId: string, interaction: PendingInteraction) => {
+    if (interactionRequiresBiometric(interaction)) {
+      const ok = await confirmBiometricAction(
+        interaction.risk_level === 'high'
+          ? 'Autorizar accion de alto riesgo'
+          : 'Autorizar ejecucion o edicion en tu workstation',
+        interaction.file_path ? `Archivo: ${interaction.file_path}` : interaction.command || interaction.title,
+      );
+      if (!ok) return;
+    }
+    await onRespond(sessionId, interaction.id, true);
+  };
+
+  return (
   <View style={styles.container}>
     <Text style={[styles.sectionTitle, { color: theme.colors.textPrimary }]}>
       Aprobaciones Pendientes
@@ -95,7 +113,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
 
           <View style={styles.actionsRow}>
             <Pressable
-              onPress={() => void onRespond(session.id, interaction.id, true)}
+              onPress={() => void handleApprove(session.id, interaction)}
               disabled={busy}
               style={[
                 styles.actionBtn,
@@ -106,7 +124,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
               ]}
             >
               <Text style={[styles.actionText, { color: theme.colors.activeChipText }]}>
-                Aprobar
+                {interactionRequiresBiometric(interaction) ? 'Aprobar (Face ID)' : 'Aprobar'}
               </Text>
             </Pressable>
             <Pressable
@@ -127,7 +145,8 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
       ))
     )}
   </View>
-);
+  );
+};
 
 const styles = StyleSheet.create({
   container: { gap: 10 },
