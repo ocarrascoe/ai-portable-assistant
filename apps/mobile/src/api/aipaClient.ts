@@ -562,7 +562,11 @@ export interface AipaBrokerClient {
   readonly authHeaders: Record<string, string>;
   checkHealth: () => Promise<HealthResponse>;
   getCapabilities: () => Promise<CapabilitiesResponse>;
-  pairDevice: (deviceName?: string, devicePublicKey?: string) => Promise<OnboardingPairResponse>;
+  pairDevice: (
+    deviceName?: string,
+    devicePublicKey?: string,
+    pairingCode?: string,
+  ) => Promise<OnboardingPairResponse>;
   listSessions: () => Promise<AgentSession[]>;
   createSession: (input: CreateSessionInput) => Promise<AgentSession>;
   getTranscript: (sessionId: string, limit?: number, offset?: number) => Promise<TranscriptResponse>;
@@ -675,13 +679,14 @@ export function createAipaClient(
     getCapabilities: () =>
       requestJson('/v1/capabilities', CapabilitiesResponseSchema, { method: 'GET' }),
 
-    pairDevice: (deviceName, devicePublicKey) =>
+    pairDevice: (deviceName, devicePublicKey, pairingCode) =>
       requestJson('/v1/onboarding/pair', OnboardingPairResponseSchema, {
         method: 'POST',
         body: JSON.stringify({
           device_id: deviceId,
           device_name: deviceName ?? deviceId,
           ...(devicePublicKey ? { device_public_key: devicePublicKey } : {}),
+          ...(pairingCode ? { pairing_code: pairingCode } : {}),
         }),
       }),
 

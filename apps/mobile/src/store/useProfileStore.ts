@@ -18,6 +18,7 @@ import { type BatterySaverMode } from '../theme/batterySaverPolicy';
 export const AipaPairingPayloadSchema = z.object({
   url: z.string().min(1),
   token: z.string().min(1),
+  pairingCode: z.string().optional(),
   profile: SecurityProfileSchema,
   agentProvider: AgentProviderSchema,
   trackerProvider: TrackerProviderSchema,
@@ -65,6 +66,7 @@ export interface CandidateProfileInput {
   targetDevices?: TargetDevice[];
   brokerUrl: string;
   token: string;
+  pairingCode?: string;
   profile: SecurityProfile;
   agentProvider: AgentProvider;
   trackerProvider: TrackerProvider;
@@ -114,6 +116,7 @@ export function parseAipaPairingUri(rawUri: string): ParsePairingUriResult {
 
   const rawUrl = parsed.searchParams.get('url')?.trim() ?? '';
   const rawToken = parsed.searchParams.get('token')?.trim() ?? '';
+  const rawPairingCode = parsed.searchParams.get('pair_code')?.trim() || undefined;
   const rawProfile = parsed.searchParams.get('profile')?.trim() ?? '';
   const rawAgent = parsed.searchParams.get('agent');
   const rawTracker = parsed.searchParams.get('tracker');
@@ -156,6 +159,7 @@ export function parseAipaPairingUri(rawUri: string): ParsePairingUriResult {
     data: {
       url: rawUrl.replace(/\/+$/, ''),
       token: rawToken,
+      ...(rawPairingCode ? { pairingCode: rawPairingCode } : {}),
       profile: profileParsed.data,
       agentProvider,
       trackerProvider,
@@ -194,7 +198,11 @@ export async function defaultBrokerVerifier(
   const identity = await getOrCreateDeviceApprovalIdentity();
   const client = createAipaClient(candidate.brokerUrl, candidate.token, identity.deviceId);
   await client.checkHealth();
-  const pairRes = await client.pairDevice(identity.deviceId, identity.publicKeyB64);
+  const pairRes = await client.pairDevice(
+    identity.deviceId,
+    identity.publicKeyB64,
+    candidate.pairingCode,
+  );
   return {
     profile: pairRes.profile,
     agent_provider: pairRes.agent_provider,

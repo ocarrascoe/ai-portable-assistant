@@ -44,6 +44,10 @@ import { ThemePickerModal } from './components/theme/ThemePickerModal';
 import { UnreadGloboStack, type UnreadConversationItem } from './components/UnreadGloboStack';
 import { signPendingInteraction } from './services/approvalSigner';
 import {
+  confirmBiometricAction,
+  interactionRequiresBiometric,
+} from './services/deviceSecurity';
+import {
   buildCustomizationPrompt,
   resolveActiveCustomModules,
 } from './extensions/registry';
@@ -962,6 +966,15 @@ const AipaMainScreen: React.FC = () => {
             const matched = pendingApprovals.find(
               (item) => item.session.id === sid && item.interaction.id === iid,
             );
+            if (approved) {
+              const targetInteraction = matched?.interaction;
+              if (!targetInteraction || interactionRequiresBiometric(targetInteraction)) {
+                const ok = await confirmBiometricAction(
+                  `Aprobar accion remota: ${targetInteraction?.title ?? iid}`,
+                );
+                if (!ok) return;
+              }
+            }
             const approvalProof =
               approved && matched
                 ? await signPendingInteraction(sid, matched.interaction)

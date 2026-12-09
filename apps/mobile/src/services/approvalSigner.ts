@@ -18,13 +18,14 @@ export interface ApprovalChallengeInput {
   action_sha256?: string | null;
 }
 
-export interface DeviceApprovalIdentity {
+export interface DeviceApprovalPublicIdentity {
   deviceId: string;
   publicKeyB64: string;
-  privateKeyB64: string;
 }
 
-const IDENTITY_STORE_KEY = 'aipa_device_approval_identity_v1';
+const IDENTITY_META_KEY = 'aipa_device_approval_meta_v1';
+const IDENTITY_PRIV_KEY = 'aipa_device_approval_privkey_v1';
+const BIOMETRIC_KEYCHAIN_PROMPT = 'Confirma con Face ID para firmar la aprobacion';
 const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
 export function encodeBase64(bytes: Uint8Array): string {
@@ -153,7 +154,7 @@ export function verifyApprovalProof(
   }
 }
 
-let cachedIdentity: DeviceApprovalIdentity | null = null;
+let cachedPublicIdentity: DeviceApprovalPublicIdentity | null = null;
 
 function createDeviceId(): string {
   const randomBytes = ed.utils.randomSecretKey().slice(0, 8);
@@ -161,43 +162,45 @@ function createDeviceId(): string {
   return `aipa-mobile-${hex}`;
 }
 
-export async function getOrCreateDeviceApprovalIdentity(): Promise<DeviceApprovalIdentity> {
-  if (cachedIdentity) {
-    return cachedIdentity;
+export async function getOrCreateDeviceApprovalIdentity(): Promise<DeviceApprovalPublicIdentity> {
+  if (cachedPublicIdentity) {
+    return cachedPublicIdentity;
   }
   try {
     const SecureStore = await import('expo-secure-store');
-    const raw = await SecureStore.getItemAsync(IDENTITY_STORE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<DeviceApprovalIdentity>;
-      if (parsed.deviceId && parsed.publicKeyB64 && parsed.privateKeyB64) {
-        cachedIdentity = {
+    const rawMeta = await SecureStore.getItemAsync(IDENTITY_META_KEY);
+    if (rawMeta) {
+      const parsed = JSON.parse(rawMeta) as Partial<DeviceApprovalPublicIdentity>;
+      if (parsed.deviceId && parsed.publicKeyB64) {
+        cachedPublicIdentity = {
           deviceId: parsed.deviceId,
           publicKeyB64: parsed.publicKeyB64,
-          privateKeyB64: parsed.privateKeyB64,
         };
-        return cachedIdentity;
+        return cachedPublicIdentity;
       }
     }
     const keys = generateApprovalKeyPair();
-    const created: DeviceApprovalIdentity = {
+    const publicIdentity: DeviceApprovalPublicIdentity = {
       deviceId: createDeviceId(),
       publicKeyB64: keys.publicKeyB64,
-      privateKeyB64: keys.privateKeyB64,
     };
-    await SecureStore.setItemAsync(IDENTITY_STORE_KEY, JSON.stringify(created), {
+    await SecureStore.setItemAsync(IDENTITY_PRIV_KEY, keys.privateKeyB64, {
+      keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+      requireAuthentication: true,
+      authenticationPrompt: BIOMETRIC_KEYCHAIN_PROMPT,
+    });
+    await SecureStore.setItemAsync(IDENTITY_META_KEY, JSON.stringify(publicIdentity), {
       keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
     });
-    cachedIdentity = created;
-    return created;
+    cachedPublicIdentity = publicIdentity;
+    return publicIdentity;
   } catch {
     const keys = generateApprovalKeyPair();
-    cachedIdentity = {
+    cachedPublicIdentity = {
       deviceId: createDeviceId(),
       publicKeyB64: keys.publicKeyB64,
-      privateKeyB64: keys.privateKeyB64,
     };
-    return cachedIdentity;
+    return cachedPublicIdentity;
   }
 }
 
@@ -212,10 +215,20 @@ export async function signPendingInteraction(
   ) {
     return null;
   }
-  const identity = await getOrCreateDeviceApprovalIdentity();
+  const publicIdentity = await getOrCreateDeviceApprovalIdentity();
+  const SecureStore = await import('expo-secure-store');
+  // Read the Ed25519 private key directly from OS Keychain with hardware/biometric auth
+  // on every approval signature and never cache it in JS memory.
+  const privateKeyB64 = await SecureStore.getItemAsync(IDENTITY_PRIV_KEY, {
+    requireAuthentication: true,
+    authenticationPrompt: BIOMETRIC_KEYCHAIN_PROMPT,
+  });
+  if (!privateKeyB64) {
+    throw new Error('No se pudo leer la clave privada de aprobacion protegida por Face ID.');
+  }
   return signApprovalChallengeWithKey(
-    identity.privateKeyB64,
-    identity.deviceId,
+    privateKeyB64,
+    publicIdentity.deviceId,
     sessionId,
     interaction,
   );

@@ -19,18 +19,28 @@ interface BridgeConfig {
   requireLocalConfirmation: boolean;
 }
 
+function readGlobalSetting<T>(
+  cfg: vscode.WorkspaceConfiguration,
+  key: string,
+  fallback: T,
+): T {
+  const inspected = cfg.inspect<T>(key);
+  // Strictly read User/Application scope only so untrusted repository `.vscode/settings.json`
+  // can NEVER enable remote commands, disable local confirmation, or alter allowlists.
+  return inspected?.globalValue !== undefined ? inspected.globalValue : fallback;
+}
+
 async function readBridgeConfig(): Promise<BridgeConfig> {
   const cfg = vscode.workspace.getConfiguration('aipaBridge');
-  const rawPort = cfg.get<number>('port', 8766);
+  const rawPort = readGlobalSetting<number>(cfg, 'port', 8766);
   const port = Number.isInteger(rawPort) && rawPort >= 1024 && rawPort <= 65535 ? rawPort : 8766;
   const storedSecret = ((await extensionSecrets?.get(SECRET_STORAGE_KEY)) ?? '').trim();
   const envSecret = (process.env.AIPA_COPILOT_BRIDGE_SECRET ?? '').trim();
-  const legacySettingSecret = cfg.get<string>('secret', '').trim();
+  const legacySettingSecret = readGlobalSetting<string>(cfg, 'secret', '').trim();
   const secret = storedSecret || envSecret || legacySettingSecret;
   const usedLegacyPlaintextSecret = !storedSecret && !envSecret && legacySettingSecret.length > 0;
-  const autoStart = cfg.get<boolean>('autoStart', true);
-  const configuredWorkspaces = cfg
-    .get<string[]>('allowedWorkspaces', [])
+  const autoStart = readGlobalSetting<boolean>(cfg, 'autoStart', true);
+  const configuredWorkspaces = readGlobalSetting<string[]>(cfg, 'allowedWorkspaces', [])
     .map((entry) => entry.trim())
     .filter(Boolean);
   const openFolderWorkspaces = (vscode.workspace.workspaceFolders ?? []).map(
@@ -38,12 +48,15 @@ async function readBridgeConfig(): Promise<BridgeConfig> {
   );
   const allowedWorkspaces =
     configuredWorkspaces.length > 0 ? configuredWorkspaces : openFolderWorkspaces;
-  const allowedCommands = cfg
-    .get<string[]>('allowedCommands', [])
+  const allowedCommands = readGlobalSetting<string[]>(cfg, 'allowedCommands', [])
     .map((entry) => entry.trim())
     .filter(Boolean);
-  const allowCommandExecution = cfg.get<boolean>('allowCommandExecution', false);
-  const requireLocalConfirmation = cfg.get<boolean>('requireLocalConfirmation', true);
+  const allowCommandExecution = readGlobalSetting<boolean>(cfg, 'allowCommandExecution', false);
+  const requireLocalConfirmation = readGlobalSetting<boolean>(
+    cfg,
+    'requireLocalConfirmation',
+    true,
+  );
 
   return {
     port,

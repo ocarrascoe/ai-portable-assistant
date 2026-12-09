@@ -37,6 +37,10 @@ pub struct BrokerConfig {
     pub allowed_workspaces: Vec<PathBuf>,
     pub bind_addr: String,
     pub token_hash: String,
+    #[serde(default)]
+    pub pairing_code_hash: Option<String>,
+    #[serde(default)]
+    pub pairing_code_expires_at: Option<String>,
     pub copilot_bridge_url: String,
     pub copilot_bridge_secret: String,
     pub antigravity_daemon_dir: Option<PathBuf>,
@@ -74,6 +78,8 @@ impl Default for BrokerConfig {
             allowed_workspaces: Vec::new(),
             bind_addr: "127.0.0.1:8765".to_string(),
             token_hash: String::new(),
+            pairing_code_hash: None,
+            pairing_code_expires_at: None,
             copilot_bridge_url: "http://127.0.0.1:8766".to_string(),
             copilot_bridge_secret: String::new(),
             antigravity_daemon_dir: None,
@@ -164,6 +170,16 @@ impl BrokerConfig {
         );
         apply_string_lookup(&get_var, "AIPA_BIND_ADDR", &mut self.bind_addr);
         apply_string_lookup(&get_var, "AIPA_TOKEN_HASH", &mut self.token_hash);
+        apply_opt_string_lookup(
+            &get_var,
+            "AIPA_PAIRING_CODE_HASH",
+            &mut self.pairing_code_hash,
+        );
+        apply_opt_string_lookup(
+            &get_var,
+            "AIPA_PAIRING_CODE_EXPIRES_AT",
+            &mut self.pairing_code_expires_at,
+        );
         apply_string_lookup(
             &get_var,
             "AIPA_COPILOT_BRIDGE_URL",

@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type * as vscode from 'vscode';
@@ -899,22 +898,23 @@ export function buildDarwinSandboxProfile(canonicalWorkspace: string): string | 
     return null;
   }
   const home = (process.env.HOME ?? '').trim();
-  const deniedReadSubpaths = [
-    '/Users',
-    '/Volumes',
-    '/private/tmp',
-    '/tmp',
-    '/private/var/tmp',
-    '/private/etc/ssh',
+  const allowedReadSubpaths = [
+    canonicalWorkspace,
+    '/usr/lib',
+    '/usr/bin',
+    '/usr/share',
+    '/bin',
+    '/System',
+    '/Library/Apple',
+    '/Library/Developer/CommandLineTools',
+    '/opt/homebrew',
+    '/usr/local',
+    '/private/var/db/dyld',
+    '/private/var/db/timezone',
+    '/dev',
   ];
-  const metadataSubpaths = ['/Users', '/private/tmp', '/tmp', '/private/var/tmp'];
-  const allowedReadSubpaths = [canonicalWorkspace];
 
   if (home && isSafeSeatbeltLiteral(home)) {
-    if (!home.startsWith('/Users/')) {
-      deniedReadSubpaths.push(home);
-      metadataSubpaths.push(home);
-    }
     const safeToolchainSubdirs = [
       '.rustup',
       '.cargo/bin',
@@ -931,17 +931,15 @@ export function buildDarwinSandboxProfile(canonicalWorkspace: string): string | 
     }
   }
 
-  const lines = [
+  return [
     '(version 1)',
     '(allow default)',
     '(deny network-outbound)',
-    '(deny file-read*',
-    ...deniedReadSubpaths.map((p) => `  (subpath "${p}")`),
-    ')',
-    '(allow file-read-metadata',
-    ...metadataSubpaths.map((p) => `  (subpath "${p}")`),
-    ')',
+    '(deny file-read*)',
+    '(allow file-read-metadata)',
+    '(allow file-map-executable)',
     '(allow file-read*',
+    '  (literal "/")',
     ...allowedReadSubpaths.map((p) => `  (subpath "${p}")`),
     ')',
     '(deny file-write*)',
@@ -949,8 +947,7 @@ export function buildDarwinSandboxProfile(canonicalWorkspace: string): string | 
     `  (subpath "${canonicalWorkspace}")`,
     '  (subpath "/private/var/folders")',
     '  (literal "/dev/null"))',
-  ];
-  return lines.join('\n');
+  ].join('\n');
 }
 
 function buildSanitizedExecEnv(): NodeJS.ProcessEnv {
@@ -1013,13 +1010,64 @@ export class NodeActionExecutor implements ActionExecutor {
     if (!isWorkspacePermittedByAllowlist(canonicalBase, this.options?.allowedWorkspaces)) {
       throw new Error(`Refusing file edit outside allowed workspaces: ${workspace}`);
     }
-    const absoluteTarget = path.resolve(canonicalBase, safeRelPath);
+
+    // Walk and create parent segments one by one while rejecting any symlink segment.
+    const segments = safeRelPath.split(path.sep).filter(Boolean);
+    let currentDir = canonicalBase;
+    for (let i = 0; i < segments.length - 1; i += 1) {
+      const nextDir = path.join(currentDir, segments[i]);
+      try {
+        const stat = fs.lstatSync(nextDir);
+        if (stat.isSymbolicLink() || !stat.isDirectory()) {
+          throw new Error(`Refusing file edit through symlinked or non-directory parent: ${safeRelPath}`);
+        }
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+          fs.mkdirSync(nextDir, { mode: 0o755 });
+        } else {
+          throw err;
+        }
+      }
+      const realNext = fs.realpathSync(nextDir);
+      if (!isStrictlyInsideCanonicalRoot(canonicalBase, realNext)) {
+        throw new Error(`Refusing file edit outside workspace: ${filePath}`);
+      }
+      currentDir = realNext;
+    }
+
+    const leafName = segments[segments.length - 1];
+    const absoluteTarget = path.join(currentDir, leafName);
     if (!isStrictlyInsideCanonicalRoot(canonicalBase, absoluteTarget)) {
       throw new Error(`Refusing file edit outside workspace: ${filePath}`);
     }
-    await mkdir(path.dirname(absoluteTarget), { recursive: true });
-    await writeFile(absoluteTarget, content, 'utf8');
-    return `Updated ${safeRelPath} (${Buffer.byteLength(content, 'utf8')} bytes)`;
+
+    // Open with O_NOFOLLOW (without O_TRUNC) so kernel rejects leaf symlinks atomically,
+    // then re-verify canonical path & inode match before truncating and writing bytes.
+    const openFlags =
+      fs.constants.O_WRONLY |
+      fs.constants.O_CREAT |
+      (typeof fs.constants.O_NOFOLLOW === 'number' ? fs.constants.O_NOFOLLOW : 0);
+    const fd = fs.openSync(absoluteTarget, openFlags, 0o644);
+    try {
+      const fdStat = fs.fstatSync(fd);
+      const pathStat = fs.lstatSync(absoluteTarget);
+      const realTarget = fs.realpathSync(absoluteTarget);
+      if (
+        pathStat.isSymbolicLink() ||
+        !fdStat.isFile() ||
+        fdStat.dev !== pathStat.dev ||
+        fdStat.ino !== pathStat.ino ||
+        !isStrictlyInsideCanonicalRoot(canonicalBase, realTarget)
+      ) {
+        throw new Error(`Refusing file edit due to concurrent path/symlink modification: ${filePath}`);
+      }
+      const payload = Buffer.from(content, 'utf8');
+      fs.ftruncateSync(fd, 0);
+      fs.writeSync(fd, payload, 0, payload.length, 0);
+      return `Updated ${safeRelPath} (${payload.byteLength} bytes)`;
+    } finally {
+      fs.closeSync(fd);
+    }
   }
 }
 

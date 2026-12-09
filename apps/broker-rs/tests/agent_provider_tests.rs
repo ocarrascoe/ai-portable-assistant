@@ -294,7 +294,7 @@ async fn pending_approval_gate_pauses_in_waiting_and_requires_explicit_approval(
     let secret = "bridge-secret-123";
     let (bridge_url, bridge_state) = spawn_mock_bridge(secret).await;
 
-    let cfg = build_test_config(
+    let mut cfg = build_test_config(
         SecurityProfile::EnterpriseSafe,
         allowed.path().to_path_buf(),
         token,
@@ -302,6 +302,10 @@ async fn pending_approval_gate_pauses_in_waiting_and_requires_explicit_approval(
         secret,
         audit_path.clone(),
     );
+    let one_time_pair_code = "aipa_pair_local_once_42";
+    cfg.pairing_code_hash = Some(hash_token(one_time_pair_code));
+    cfg.pairing_code_expires_at =
+        Some((chrono::Utc::now() + chrono::Duration::minutes(10)).to_rfc3339());
     let app = build_router(Arc::new(AppState::new(cfg)));
 
     // Capabilities reports agent_connected: true
@@ -456,7 +460,8 @@ async fn pending_approval_gate_pauses_in_waiting_and_requires_explicit_approval(
     let pubkey_b64 =
         base64::engine::general_purpose::STANDARD.encode(keypair.public_key().as_ref());
 
-    let pair_res = app
+    // Pair device WITHOUT the one-time local pairing code MUST be rejected (403)
+    let unauthorized_pair_res = app
         .clone()
         .oneshot(
             Request::builder()
@@ -472,6 +477,30 @@ async fn pending_approval_gate_pauses_in_waiting_and_requires_explicit_approval(
                     })
                     .to_string(),
                 ))
+                .expect("unauthorized pair req"),
+        )
+        .await
+        .expect("unauthorized pair res");
+    assert_eq!(unauthorized_pair_res.status(), StatusCode::FORBIDDEN);
+
+    // Pair device WITH the valid one-time local pairing code succeeds and burns the code
+    let pair_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/onboarding/pair")
+                .header("X-Aipa-Token", token)
+                .header("X-Device-Id", "iphone-qa")
+                .header("Content-Type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "device_id": "iphone-qa",
+                        "device_public_key": pubkey_b64,
+                        "pairing_code": one_time_pair_code
+                    })
+                    .to_string(),
+                ))
                 .expect("pair req"),
         )
         .await
@@ -479,6 +508,57 @@ async fn pending_approval_gate_pauses_in_waiting_and_requires_explicit_approval(
     assert_eq!(pair_res.status(), StatusCode::OK);
     let pair_json = json_body(pair_res).await;
     assert_eq!(pair_json["device_key_registered"], true);
+
+    // Attacker with bearer token CANNOT enroll a second device (pairing code already burned)
+    let attacker_pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).expect("attacker ed25519");
+    let attacker_kp = Ed25519KeyPair::from_pkcs8(attacker_pkcs8.as_ref()).expect("attacker kp");
+    let attacker_pub =
+        base64::engine::general_purpose::STANDARD.encode(attacker_kp.public_key().as_ref());
+    let burned_pair_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/onboarding/pair")
+                .header("X-Aipa-Token", token)
+                .header("X-Device-Id", "attacker-device")
+                .header("Content-Type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "device_id": "attacker-device",
+                        "device_public_key": attacker_pub,
+                        "pairing_code": one_time_pair_code
+                    })
+                    .to_string(),
+                ))
+                .expect("burned pair req"),
+        )
+        .await
+        .expect("burned pair res");
+    assert_eq!(burned_pair_res.status(), StatusCode::FORBIDDEN);
+
+    // Attacker with bearer token CANNOT overwrite an existing device's public key (409 Conflict)
+    let overwrite_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/onboarding/pair")
+                .header("X-Aipa-Token", token)
+                .header("X-Device-Id", "iphone-qa")
+                .header("Content-Type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "device_id": "iphone-qa",
+                        "device_public_key": attacker_pub
+                    })
+                    .to_string(),
+                ))
+                .expect("overwrite req"),
+        )
+        .await
+        .expect("overwrite res");
+    assert_eq!(overwrite_res.status(), StatusCode::CONFLICT);
 
     // Forged signature is rejected with 403
     let forged_sig_b64 = base64::engine::general_purpose::STANDARD.encode([0u8; 64]);
@@ -627,7 +707,7 @@ async fn rejecting_interaction_forwards_deny_reason_and_audits_rejection() {
     let secret = "bridge-secret-xyz";
     let (bridge_url, bridge_state) = spawn_mock_bridge(secret).await;
 
-    let cfg = build_test_config(
+    let mut cfg = build_test_config(
         SecurityProfile::EnterpriseSafe,
         allowed.path().to_path_buf(),
         token,
@@ -635,6 +715,10 @@ async fn rejecting_interaction_forwards_deny_reason_and_audits_rejection() {
         secret,
         audit_path.clone(),
     );
+    let one_time_pair_code = "aipa_pair_local_once_42";
+    cfg.pairing_code_hash = Some(hash_token(one_time_pair_code));
+    cfg.pairing_code_expires_at =
+        Some((chrono::Utc::now() + chrono::Duration::minutes(10)).to_rfc3339());
     let app = build_router(Arc::new(AppState::new(cfg)));
 
     let create_res = app

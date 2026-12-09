@@ -21,6 +21,7 @@
       "properties": {
         "aipaBridge.port": {
           "type": "number",
+          "scope": "application",
           "default": 8766,
           "minimum": 1024,
           "maximum": 65535,
@@ -28,17 +29,20 @@
         },
         "aipaBridge.secret": {
           "type": "string",
+          "scope": "application",
           "default": "",
           "deprecationMessage": "Store the bridge secret in VS Code SecretStorage via 'AIPA Bridge: Set Secret' or AIPA_COPILOT_BRIDGE_SECRET env var instead of plaintext settings.json.",
           "description": "Legacy plaintext secret fallback. Prefer 'AIPA Bridge: Set Secret' (Keychain SecretStorage) or AIPA_COPILOT_BRIDGE_SECRET."
         },
         "aipaBridge.autoStart": {
           "type": "boolean",
+          "scope": "application",
           "default": true,
           "description": "Automatically start the loopback bridge server when VS Code activates."
         },
         "aipaBridge.allowedWorkspaces": {
           "type": "array",
+          "scope": "application",
           "items": {
             "type": "string"
           },
@@ -47,6 +51,7 @@
         },
         "aipaBridge.allowedCommands": {
           "type": "array",
+          "scope": "application",
           "items": {
             "type": "string"
           },
@@ -55,11 +60,13 @@
         },
         "aipaBridge.allowCommandExecution": {
           "type": "boolean",
+          "scope": "application",
           "default": false,
           "description": "Allow executing strict allowlisted test/read-only commands after mobile approval. Defaults to false (Q&A and file edits only)."
         },
         "aipaBridge.requireLocalConfirmation": {
           "type": "boolean",
+          "scope": "application",
           "default": true,
           "description": "Require an explicit local modal confirmation inside VS Code before executing any remotely approved command or file edit."
         }

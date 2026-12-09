@@ -21,6 +21,7 @@ use thiserror::Error;
 use tokio::sync::RwLock;
 
 use crate::providers::agent::{AgentSession, PendingInteraction};
+use crate::security::verify_token_digest;
 
 pub const CHALLENGE_TTL_SECONDS: i64 = 300;
 const ED25519_PUBLIC_KEY_LEN: usize = 32;
@@ -64,6 +65,12 @@ pub enum ApprovalAuthError {
     NonceMismatch,
     #[error("invalid public key encoding: {0}")]
     InvalidPublicKey(String),
+    #[error("device '{0}' already has a registered approval key; reset locally on host to replace")]
+    DeviceAlreadyRegistered(String),
+    #[error("device key enrollment is closed; generate a local one-time pairing code on the host")]
+    EnrollmentClosed,
+    #[error("invalid or expired one-time pairing code")]
+    EnrollmentCodeInvalid,
     #[error("invalid signature encoding or verification failed")]
     InvalidSignature,
     #[error("failed to persist approved devices: {0}")]
@@ -76,10 +83,14 @@ impl IntoResponse for ApprovalAuthError {
             Self::ProofRequired => "approval_proof_required",
             Self::ChallengeExpired => "approval_challenge_expired",
             Self::UnknownDevice(_) => "approval_device_unregistered",
+            Self::DeviceAlreadyRegistered(_) => "approval_device_already_registered",
+            Self::EnrollmentClosed => "pairing_enrollment_closed",
+            Self::EnrollmentCodeInvalid => "pairing_code_invalid",
             _ => "approval_proof_invalid",
         };
         let status = match self {
             Self::InvalidPublicKey(_) => StatusCode::BAD_REQUEST,
+            Self::DeviceAlreadyRegistered(_) => StatusCode::CONFLICT,
             _ => StatusCode::FORBIDDEN,
         };
         (
@@ -163,20 +174,67 @@ fn decode_ed25519_public_key(b64: &str) -> Result<Vec<u8>, ApprovalAuthError> {
     Ok(decoded)
 }
 
+#[derive(Debug, Clone)]
+struct PairingWindow {
+    code_hash: String,
+    expires_at: Option<DateTime<Utc>>,
+    consumed: bool,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct ConsumedPairingState {
+    consumed_hashes: Vec<String>,
+}
+
 pub struct ApprovalAuthority {
     devices_path: PathBuf,
+    pairing_state_path: PathBuf,
     devices: RwLock<HashMap<String, ApprovedDeviceRecord>>,
+    pairing_window: RwLock<Option<PairingWindow>>,
     challenges: RwLock<HashMap<(String, String), ApprovalChallenge>>,
 }
 
 impl ApprovalAuthority {
     #[must_use]
     pub fn new(state_dir: &Path) -> Self {
+        Self::with_pairing_window(state_dir, None, None)
+    }
+
+    #[must_use]
+    pub fn with_pairing_window(
+        state_dir: &Path,
+        pairing_code_hash: Option<&str>,
+        pairing_code_expires_at: Option<&str>,
+    ) -> Self {
         let devices_path = state_dir.join("approved_devices.json");
+        let pairing_state_path = state_dir.join("pairing_state.json");
         let loaded = load_devices_from_disk(&devices_path);
+        let consumed_state = load_consumed_pairing_state(&pairing_state_path);
+
+        let window = pairing_code_hash
+            .map(str::trim)
+            .filter(|h| !h.is_empty())
+            .map(|hash| {
+                let normalized = hash.to_ascii_lowercase();
+                let already_consumed = consumed_state
+                    .consumed_hashes
+                    .iter()
+                    .any(|item| item.eq_ignore_ascii_case(&normalized));
+                let expires_at = pairing_code_expires_at
+                    .and_then(|raw| DateTime::parse_from_rfc3339(raw.trim()).ok())
+                    .map(|dt| dt.with_timezone(&Utc));
+                PairingWindow {
+                    code_hash: normalized,
+                    expires_at,
+                    consumed: already_consumed,
+                }
+            });
+
         Self {
             devices_path,
+            pairing_state_path,
             devices: RwLock::new(loaded),
+            pairing_window: RwLock::new(window),
             challenges: RwLock::new(HashMap::new()),
         }
     }
@@ -185,21 +243,57 @@ impl ApprovalAuthority {
         &self,
         device_id: &str,
         public_key_b64: &str,
+        pairing_code: Option<&str>,
+        require_pairing_code: bool,
     ) -> Result<ApprovedDeviceRecord, ApprovalAuthError> {
         let clean_id = device_id.trim();
+        let clean_pub = public_key_b64.trim();
         if clean_id.is_empty() || clean_id == "unknown-device" {
             return Err(ApprovalAuthError::InvalidPublicKey(
                 "device_id must be a non-empty identifier".to_string(),
             ));
         }
-        let _ = decode_ed25519_public_key(public_key_b64)?;
-        let record = ApprovedDeviceRecord {
-            device_id: clean_id.to_string(),
-            public_key: public_key_b64.trim().to_string(),
-            registered_at: Utc::now().to_rfc3339(),
-        };
+        let _ = decode_ed25519_public_key(clean_pub)?;
 
         let mut guard = self.devices.write().await;
+        if let Some(existing) = guard.get(clean_id) {
+            if existing.public_key == clean_pub {
+                return Ok(existing.clone());
+            }
+            return Err(ApprovalAuthError::DeviceAlreadyRegistered(
+                clean_id.to_string(),
+            ));
+        }
+
+        if require_pairing_code {
+            let mut window_guard = self.pairing_window.write().await;
+            let Some(window) = window_guard.as_mut() else {
+                return Err(ApprovalAuthError::EnrollmentClosed);
+            };
+            if window.consumed {
+                return Err(ApprovalAuthError::EnrollmentClosed);
+            }
+            if let Some(exp) = window.expires_at
+                && Utc::now() > exp
+            {
+                window.consumed = true;
+                return Err(ApprovalAuthError::EnrollmentCodeInvalid);
+            }
+            let Some(raw_code) = pairing_code.map(str::trim).filter(|c| !c.is_empty()) else {
+                return Err(ApprovalAuthError::EnrollmentCodeInvalid);
+            };
+            if !verify_token_digest(raw_code, &window.code_hash) {
+                return Err(ApprovalAuthError::EnrollmentCodeInvalid);
+            }
+            window.consumed = true;
+            let _ = record_consumed_pairing_hash(&self.pairing_state_path, &window.code_hash);
+        }
+
+        let record = ApprovedDeviceRecord {
+            device_id: clean_id.to_string(),
+            public_key: clean_pub.to_string(),
+            registered_at: Utc::now().to_rfc3339(),
+        };
         guard.insert(clean_id.to_string(), record.clone());
         save_devices_to_disk(&self.devices_path, &guard)?;
         Ok(record)
@@ -313,6 +407,41 @@ impl ApprovalAuthority {
         challenges.remove(&key);
         Ok(device_id.to_string())
     }
+}
+
+fn load_consumed_pairing_state(path: &Path) -> ConsumedPairingState {
+    let Ok(raw) = fs::read_to_string(path) else {
+        return ConsumedPairingState::default();
+    };
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+fn record_consumed_pairing_hash(path: &Path, hash: &str) -> Result<(), std::io::Error> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
+        #[cfg(unix)]
+        let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
+    }
+    let mut state = load_consumed_pairing_state(path);
+    if !state
+        .consumed_hashes
+        .iter()
+        .any(|item| item.eq_ignore_ascii_case(hash))
+    {
+        state.consumed_hashes.push(hash.to_string());
+    }
+    let body = serde_json::to_string_pretty(&state).map_err(std::io::Error::other)?;
+    let mut file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open(path)?;
+    file.write_all(body.as_bytes())?;
+    #[cfg(unix)]
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    Ok(())
 }
 
 fn load_devices_from_disk(path: &Path) -> HashMap<String, ApprovedDeviceRecord> {

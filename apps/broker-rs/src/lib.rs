@@ -108,7 +108,11 @@ impl AppState {
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         let notification_store = Arc::new(NotificationCenterStore::new(state_dir));
-        let approval_authority = Arc::new(ApprovalAuthority::new(state_dir));
+        let approval_authority = Arc::new(ApprovalAuthority::with_pairing_window(
+            state_dir,
+            config.pairing_code_hash.as_deref(),
+            config.pairing_code_expires_at.as_deref(),
+        ));
         let auth_rate_limiter = Arc::new(security::AuthRateLimiter::default());
         Self {
             config,
@@ -166,6 +170,8 @@ pub struct OnboardingPairRequest {
     pub device_name: Option<String>,
     #[serde(default)]
     pub device_public_key: Option<String>,
+    #[serde(default)]
+    pub pairing_code: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -258,12 +264,20 @@ async fn onboarding_pair_handler(
         .map(str::trim)
         .filter(|val| !val.is_empty())
     {
+        let pairing_code = payload
+            .as_ref()
+            .and_then(|Json(req)| req.pairing_code.as_deref());
         if let Err(err) = state
             .approval_authority
-            .register_device(&device_id, pubkey)
+            .register_device(
+                &device_id,
+                pubkey,
+                pairing_code,
+                state.config.profile.is_enterprise_safe(),
+            )
             .await
         {
-            record_audit(&state, &device_id, "onboarding_pair", "invalid_public_key");
+            record_audit(&state, &device_id, "onboarding_pair", "enrollment_denied");
             return err.into_response();
         }
         device_key_registered = true;

@@ -183,6 +183,9 @@ pub fn write_setup_bundle(
 
     let raw_token = generate_token("aipa");
     let token_hash = hash_token(&raw_token);
+    let pairing_code = generate_token("aipa_pair");
+    let pairing_code_hash = hash_token(&pairing_code);
+    let pairing_code_expires_at = (chrono::Utc::now() + chrono::Duration::minutes(10)).to_rfc3339();
     let bridge_secret = generate_token("aipa_bridge");
 
     let advertised_host =
@@ -204,6 +207,8 @@ pub fn write_setup_bundle(
         allowed_workspaces: workspaces.clone(),
         bind_addr: bind_addr.clone(),
         token_hash: token_hash.clone(),
+        pairing_code_hash: Some(pairing_code_hash.clone()),
+        pairing_code_expires_at: Some(pairing_code_expires_at.clone()),
         copilot_bridge_secret: String::new(),
         jira_api_token: String::new(),
         notion_api_token: String::new(),
@@ -234,6 +239,7 @@ pub fn write_setup_bundle(
     let pairing_uri = build_pairing_uri(
         &broker_url,
         &raw_token,
+        &pairing_code,
         answers.profile,
         &agent_provider,
         &tracker_provider,
@@ -668,6 +674,12 @@ fn build_env_content(
     write_env_kv(&mut out, "AIPA_BIND_ADDR", &config.bind_addr);
     write_env_kv(&mut out, "AIPA_ALLOWED_WORKSPACES", &joined_workspaces);
     write_env_kv(&mut out, "AIPA_TOKEN_HASH", &config.token_hash);
+    if let Some(code_hash) = config.pairing_code_hash.as_deref() {
+        write_env_kv(&mut out, "AIPA_PAIRING_CODE_HASH", code_hash);
+    }
+    if let Some(code_exp) = config.pairing_code_expires_at.as_deref() {
+        write_env_kv(&mut out, "AIPA_PAIRING_CODE_EXPIRES_AT", code_exp);
+    }
     write_env_kv(
         &mut out,
         "AIPA_COPILOT_BRIDGE_URL",
@@ -754,14 +766,16 @@ fn build_broker_url(bind_addr: &str, network_mode: &str, advertised_host: &str) 
 fn build_pairing_uri(
     broker_url: &str,
     raw_token: &str,
+    pairing_code: &str,
     profile: SecurityProfile,
     agent_provider: &str,
     tracker_provider: &str,
 ) -> String {
     format!(
-        "aipa://pair?url={}&token={}&profile={}&agent={}&tracker={}",
+        "aipa://pair?url={}&token={}&pair_code={}&profile={}&agent={}&tracker={}",
         percent_encode(broker_url),
         percent_encode(raw_token),
+        percent_encode(pairing_code),
         percent_encode(profile.as_str()),
         percent_encode(agent_provider),
         percent_encode(tracker_provider),

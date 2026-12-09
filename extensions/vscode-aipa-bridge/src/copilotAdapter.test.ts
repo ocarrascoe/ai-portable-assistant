@@ -313,18 +313,25 @@ describe('resolveWorkspaceTarget and NodeActionExecutor symlink escape preventio
       executor.applyFileEdit(workspace, '.git/hooks/pre-commit', '#!/bin/sh\necho pwn'),
     ).rejects.toThrow();
 
-    // Seatbelt profile denies reading /Users, /Volumes, /tmp by default and only allows workspace
+    // Seatbelt profile uses global default-deny for file-read* and only allows workspace + OS runtimes
     const canonicalWs = fs.realpathSync(workspace);
     const profile = buildDarwinSandboxProfile(canonicalWs);
     expect(profile).not.toBeNull();
-    expect(profile).toContain('(deny file-read*');
-    expect(profile).toContain('(subpath "/Users")');
-    expect(profile).toContain('(subpath "/Volumes")');
+    expect(profile).toContain('(deny file-read*)');
+    expect(profile).toContain('(allow file-read-metadata)');
     expect(profile).toContain(`(subpath "${canonicalWs}")`);
 
     if (process.platform === 'darwin' && fs.existsSync('/usr/bin/sandbox-exec')) {
       const okOutput = await executor.runCommand(workspace, 'cat hello.txt');
       expect(okOutput).toContain('hi');
+
+      // Direct sandbox-exec invocation attempting to read /etc/hosts MUST fail under (deny file-read*)
+      const { execFileSync } = await import('node:child_process');
+      expect(() =>
+        execFileSync('/usr/bin/sandbox-exec', ['-p', profile!, '/bin/cat', '/etc/hosts'], {
+          stdio: 'pipe',
+        }),
+      ).toThrow();
     }
 
     // Forbidden .vscode / .git file edits are omitted, while package.json is elevated to high risk

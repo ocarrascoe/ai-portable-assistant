@@ -73,6 +73,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
   const [pairingUri, setPairingUri] = useState('');
   const [brokerUrl, setBrokerUrl] = useState('');
   const [token, setToken] = useState('');
+  const [pairingCode, setPairingCode] = useState<string | undefined>(undefined);
   const [pairedProfileId, setPairedProfileId] = useState<string | null>(null);
   const [anchorSessionId, setAnchorSessionId] = useState<string | null>(null);
   const [anchorCandidates, setAnchorCandidates] = useState<AgentSession[]>([]);
@@ -155,6 +156,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
     setLocalError(null);
     setBrokerUrl(parsed.data.url);
     setToken(parsed.data.token);
+    setPairingCode(parsed.data.pairingCode);
     setProfile(parsed.data.profile);
     setAgentProvider(parsed.data.agentProvider);
     setTrackerProvider(parsed.data.trackerProvider);
@@ -188,6 +190,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
       targetDevices,
       brokerUrl,
       token,
+      ...(pairingCode ? { pairingCode } : {}),
       profile,
       agentProvider,
       trackerProvider,
