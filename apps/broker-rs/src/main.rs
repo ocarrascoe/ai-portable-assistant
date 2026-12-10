@@ -56,13 +56,18 @@ async fn run_server() {
         process::exit(1);
     }
 
+    if let Err(err) = config.validate_agents() {
+        error!("agent configuration error: {err}");
+        process::exit(1);
+    }
+
     if config.token_hash.is_empty() {
         warn!("token_hash is empty; all authenticated endpoints will reject requests");
     }
 
     let bind_addr = config.bind_addr.clone();
     let profile = config.profile.as_str();
-    let agent = config.agent_provider.clone();
+    let agent = config.enabled_agent_ids().join(",");
     let tracker = config.tracker_provider.clone();
     let tls_paths = config
         .tls_cert_path

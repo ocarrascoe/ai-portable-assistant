@@ -1,6 +1,7 @@
 pub mod antigravity;
 pub mod antigravity_discovery;
 pub mod copilot;
+pub mod router;
 
 use std::path::PathBuf;
 
@@ -201,6 +202,15 @@ impl IntoResponse for AgentError {
     }
 }
 
+/// Connectivity of one enabled coding agent, exposed via `/v1/capabilities`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentStatus {
+    pub id: String,
+    pub connected: bool,
+    #[serde(default)]
+    pub default: bool,
+}
+
 /// Abstract interface for coding agent backends (GitHub Copilot bridge, Antigravity, etc.).
 #[async_trait]
 pub trait AgentProvider: Send + Sync {
@@ -208,9 +218,34 @@ pub trait AgentProvider: Send + Sync {
 
     async fn health_check(&self) -> Result<bool, AgentError>;
 
+    /// Per-agent connectivity. Single-agent providers report only themselves.
+    async fn agent_statuses(&self) -> Vec<AgentStatus> {
+        vec![AgentStatus {
+            id: self.provider_id().to_string(),
+            connected: self.health_check().await.unwrap_or(false),
+            default: true,
+        }]
+    }
+
     async fn list_sessions(&self) -> Result<Vec<AgentSession>, AgentError>;
 
     async fn create_session(&self, req: CreateSessionRequest) -> Result<AgentSession, AgentError>;
+
+    /// Create a session on a specific agent. Single-agent providers only accept their own id.
+    async fn create_session_for_agent(
+        &self,
+        agent: Option<&str>,
+        req: CreateSessionRequest,
+    ) -> Result<AgentSession, AgentError> {
+        if let Some(requested) = agent
+            && crate::config::normalize_agent_id(requested) != Some(self.provider_id())
+        {
+            return Err(AgentError::BadRequest(format!(
+                "agent '{requested}' is not enabled on this broker"
+            )));
+        }
+        self.create_session(req).await
+    }
 
     async fn get_transcript(
         &self,

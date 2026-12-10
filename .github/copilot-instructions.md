@@ -24,12 +24,13 @@ Detect the OS and run the non-destructive check script:
   ```
 
 Ask the user one short, structured batch of questions if they have not already answered them:
-1. **Profile**: `enterprise_safe` (default for company machines: strict workspace allowlist, Copilot bridge only, redacted Blind Push, blocks Notion/consumer plugins) or `personal`.
-2. **Apple target devices**: which Apple devices will pair with this workstation (`iPhone`, `iPad`, `Apple Watch` — e.g. `iphone,watch` on a corporate Mac without an iPad). Note upfront that **Apple devices (iPhone, iPad, Apple Watch)** and **GitHub Copilot / Antigravity** are supported today; Android, OpenAI Codex CLI, and Claude Code are tracked in `ROADMAP.md`.
-3. **Allowed workspaces**: directory path(s) the mobile app can inspect/control (default: current repository path). Note: on Windows pass semicolon-separated (`;`) paths when multiple workspaces are used; on macOS/Linux use colon (`:`).
-4. **Issue tracker**: `none` (default), `local_markdown` (`ROADMAP.md`), or `jira` (`notion` is disallowed under `enterprise_safe`).
-5. **Voice input (optional)**: whether they want local offline `whisper-cli` + `ffmpeg` + `ggml-small.bin`.
-6. **Remote command mode (Windows workstations)**: ask whether they want allowlisted test/read commands enabled or Q&A + reviewed `file_edit`s only (pass `-DisableRemoteCommands` to `-InstallBridge` on corporate Windows since OS-level Seatbelt isolation applies only to macOS).
+1. **Profile**: `enterprise_safe` (default for company machines: strict workspace allowlist, Copilot bridge by default, redacted Blind Push, blocks Notion/consumer plugins) or `personal`.
+2. **Coding agents**: `copilot`, `antigravity`, or both (`--agent copilot,antigravity`, first is the default; the user picks the agent per new chat in the app). If a work machine combines company Copilot with a personal Antigravity, recommend `--agent-workspace antigravity=<personal path>` so the personal agent cannot start chats in company repositories.
+3. **Apple target devices**: which Apple devices will pair with this workstation (`iPhone`, `iPad`, `Apple Watch` — e.g. `iphone,watch` on a corporate Mac without an iPad). Note upfront that **Apple devices (iPhone, iPad, Apple Watch)** and **GitHub Copilot / Antigravity** are supported today; Android, OpenAI Codex CLI, and Claude Code are tracked in `ROADMAP.md`.
+4. **Allowed workspaces**: directory path(s) the mobile app can inspect/control (default: current repository path). Note: on Windows pass semicolon-separated (`;`) paths when multiple workspaces are used; on macOS/Linux use colon (`:`).
+5. **Issue tracker**: `none` (default), `local_markdown` (`ROADMAP.md`), or `jira` (`notion` is disallowed under `enterprise_safe`).
+6. **Voice input (optional)**: whether they want local offline `whisper-cli` + `ffmpeg` + `ggml-small.bin`.
+7. **Remote command mode (Windows workstations)**: ask whether they want allowlisted test/read commands enabled or Q&A + reviewed `file_edit`s only (pass `-DisableRemoteCommands` to `-InstallBridge` on corporate Windows since OS-level Seatbelt isolation applies only to macOS).
 
 ### Step 2: Guide User Through Required Manual Installations & Logins
 Before moving on, inspect `--check` output and clearly guide the user step-by-step on any missing prerequisite that requires OS permissions, SSO login, or a mobile app:
@@ -66,7 +67,7 @@ Run setup non-interactively targeting `~/.aipa` (`%USERPROFILE%\.aipa` on Window
   ```bash
   ./scripts/aipa-setup.sh --non-interactive \
     --profile enterprise_safe \
-    --agent copilot \
+    --agent <copilot|antigravity|copilot,antigravity> \
     --tracker <none|local_markdown|jira> \
     --workspace "<WORKSPACE_PATH>" \
     --network-mode tailscale \
@@ -77,7 +78,7 @@ Run setup non-interactively targeting `~/.aipa` (`%USERPROFILE%\.aipa` on Window
   ```powershell
   powershell -ExecutionPolicy Bypass -File scripts\aipa-setup.ps1 --non-interactive `
     --profile enterprise_safe `
-    --agent copilot `
+    --agent <copilot|antigravity|copilot,antigravity> `
     --tracker <none|local_markdown|jira> `
     --workspace "<C:\Path\To\Workspace>" `
     --network-mode tailscale `

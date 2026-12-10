@@ -403,6 +403,7 @@ async fn rustls_https_listener_completes_real_tls_handshake_and_serves_capabilit
         public_host: Some("127.0.0.1".to_string()),
         ntfy_topic: None,
         whisper_model_path: None,
+        agent_workspaces: Default::default(),
     };
 
     let outcome = write_setup_bundle(output.path(), &answers).expect("write lan_tls bundle");

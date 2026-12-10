@@ -67,7 +67,8 @@ Under `enterprise_safe`, external pushes use redacted **Blind Push** payloads (s
 | Option | Values | Notes |
 | :--- | :--- | :--- |
 | `--profile` | `enterprise_safe` (default), `personal` | `enterprise_safe` locks workspaces, blocks Notion/consumer plugins, enforces TLS/loopback, and redacts push alerts. |
-| `--agent` | `copilot` (default), `antigravity` | `copilot` routes through `vscode-aipa-bridge` on `127.0.0.1:8766`. |
+| `--agent` | `copilot` (default), `antigravity`, or `copilot,antigravity` | `copilot` routes through `vscode-aipa-bridge` on `127.0.0.1:8766`. A comma-separated list enables several agents; the first is the default and the app lets you pick one per new chat. |
+| `--agent-workspace` | `<agent>=<path>` (repeatable) | Restricts where that agent may start chats (must be inside `--workspace`). Recommended for a personal agent on a company machine. |
 | `--tracker` | `none` (default), `local_markdown`, `jira`, `notion` | `notion` is rejected under `enterprise_safe`. |
 | `--network-mode` | `loopback` (default), `tailscale`, `lan_tls` | `tailscale` + `--public-host <node>.<tailnet>.ts.net` generates an `https://` MagicDNS URI while binding `127.0.0.1:8765` safely. |
 | `--ntfy-auto` | *(flag)* | Generates a random unguessable `aipa-<uuid>` topic automatically. |

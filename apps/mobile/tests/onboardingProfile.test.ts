@@ -73,6 +73,7 @@ describe('resolveVisibleTabs', () => {
         enterprise_safe: true,
       },
       extensions: [],
+      agents: [],
     };
 
     const tabs = resolveVisibleTabs(caps);
@@ -95,6 +96,7 @@ describe('resolveVisibleTabs', () => {
         enterprise_safe: true,
       },
       extensions: [],
+      agents: [],
     };
 
     const tabs = resolveVisibleTabs(caps);
@@ -113,6 +115,7 @@ describe('resolveVisibleTabs', () => {
         enterprise_safe: false,
       },
       extensions: [],
+      agents: [],
     };
 
     const tabs = resolveVisibleTabs(caps);

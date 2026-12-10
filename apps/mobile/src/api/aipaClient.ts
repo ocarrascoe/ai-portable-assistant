@@ -21,6 +21,13 @@ export const CapabilitiesFeaturesSchema = z.object({
 });
 export type CapabilitiesFeatures = z.infer<typeof CapabilitiesFeaturesSchema>;
 
+export const AgentStatusSchema = z.object({
+  id: z.string(),
+  connected: z.boolean(),
+  default: z.boolean().default(false),
+});
+export type AgentStatus = z.infer<typeof AgentStatusSchema>;
+
 export const CapabilitiesResponseSchema = z.object({
   profile: SecurityProfileSchema,
   agent_provider: z.string(),
@@ -28,6 +35,8 @@ export const CapabilitiesResponseSchema = z.object({
   agent_connected: z.boolean(),
   features: CapabilitiesFeaturesSchema,
   extensions: z.array(z.string()).default([]),
+  // Every agent enabled on the broker (e.g. company Copilot + personal Antigravity).
+  agents: z.array(AgentStatusSchema).default([]),
 });
 export const CapabilitiesSchema = CapabilitiesResponseSchema;
 export type CapabilitiesResponse = z.infer<typeof CapabilitiesResponseSchema>;
@@ -384,6 +393,8 @@ export interface CreateSessionInput {
   title?: string;
   initial_prompt?: string;
   model?: string;
+  /** Agent that owns the new chat; omitted means the broker's default agent. */
+  agent?: string;
 }
 
 export interface QuestionAnswerPayload {

@@ -237,7 +237,7 @@ async fn diagnostics_handler(State(state): State<Arc<AppState>>) -> Response {
         network: NetworkInfo { lan_ip, tailscale },
         launchd,
         agent: AgentConnStatus {
-            provider: state.config.agent_provider.clone(),
+            provider: state.config.enabled_agent_ids().join(","),
             connected,
         },
         push,

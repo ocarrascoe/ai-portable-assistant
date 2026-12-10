@@ -34,6 +34,7 @@ fn write_setup_bundle_enterprise_safe_copilot_jira_succeeds_with_0600_env() {
         public_host: None,
         ntfy_topic: None,
         whisper_model_path: None,
+        agent_workspaces: Default::default(),
     };
 
     let outcome =
@@ -113,6 +114,7 @@ fn write_setup_bundle_personal_antigravity_notion_succeeds() {
         public_host: Some("home-mac.tail123.ts.net".to_string()),
         ntfy_topic: None,
         whisper_model_path: None,
+        agent_workspaces: Default::default(),
     };
 
     let outcome = write_setup_bundle(output.path(), &answers).expect("write personal setup bundle");
@@ -171,6 +173,7 @@ fn write_setup_bundle_rejects_empty_and_nonexistent_workspaces() {
         public_host: None,
         ntfy_topic: None,
         whisper_model_path: None,
+        agent_workspaces: Default::default(),
     };
     assert!(write_setup_bundle(output.path(), &empty_ws).is_err());
 
@@ -184,6 +187,7 @@ fn write_setup_bundle_rejects_empty_and_nonexistent_workspaces() {
         public_host: None,
         ntfy_topic: None,
         whisper_model_path: None,
+        agent_workspaces: Default::default(),
     };
     assert!(write_setup_bundle(output.path(), &missing_ws).is_err());
 
@@ -199,6 +203,7 @@ fn write_setup_bundle_rejects_empty_and_nonexistent_workspaces() {
         public_host: None,
         ntfy_topic: None,
         whisper_model_path: None,
+        agent_workspaces: Default::default(),
     };
     assert!(write_setup_bundle(output.path(), &file_ws).is_err());
 }
@@ -218,6 +223,7 @@ fn write_setup_bundle_rejects_notion_under_enterprise_safe() {
         public_host: None,
         ntfy_topic: None,
         whisper_model_path: None,
+        agent_workspaces: Default::default(),
     };
 
     assert!(write_setup_bundle(output.path(), &answers).is_err());
@@ -243,6 +249,7 @@ fn write_setup_bundle_lan_tls_generates_cert_and_0600_key_when_openssl_present()
         public_host: Some("192.168.1.44".to_string()),
         ntfy_topic: None,
         whisper_model_path: None,
+        agent_workspaces: Default::default(),
     };
 
     let outcome = write_setup_bundle(output.path(), &answers).expect("write lan_tls bundle");
@@ -310,6 +317,7 @@ async fn onboarding_pair_endpoint_enforces_token_and_records_audit() {
         public_host: None,
         ntfy_topic: None,
         whisper_model_path: None,
+        agent_workspaces: Default::default(),
     };
 
     let outcome = write_setup_bundle(output.path(), &answers).expect("write setup bundle");
@@ -427,6 +435,7 @@ fn write_setup_bundle_rejects_malformed_bind_addr_with_whitespace_or_delimiters(
             public_host: None,
             ntfy_topic: None,
             whisper_model_path: None,
+            agent_workspaces: Default::default(),
         };
         assert!(
             write_setup_bundle(output.path(), &answers).is_err(),
@@ -459,6 +468,7 @@ fn write_setup_bundle_overwrites_0644_env_atomically_as_0600() {
         public_host: None,
         ntfy_topic: None,
         whisper_model_path: None,
+        agent_workspaces: Default::default(),
     };
 
     let outcome = write_setup_bundle(output.path(), &answers).expect("overwrite stale .env");
@@ -492,6 +502,7 @@ fn write_setup_bundle_quotes_workspace_paths_with_spaces_for_shell_source() {
         public_host: None,
         ntfy_topic: None,
         whisper_model_path: None,
+        agent_workspaces: Default::default(),
     };
 
     let outcome = write_setup_bundle(output.path(), &answers).expect("write setup bundle");
@@ -535,6 +546,7 @@ fn write_setup_bundle_remote_0_0_0_0_never_emits_localhost_pairing_url() {
         public_host: None,
         ntfy_topic: None,
         whisper_model_path: None,
+        agent_workspaces: Default::default(),
     };
 
     let outcome = write_setup_bundle(output.path(), &answers).expect("write lan_tls bundle");
@@ -601,6 +613,7 @@ fn setup_wizard_writes_ntfy_env_only_when_topic_provided() {
         public_host: None,
         ntfy_topic: Some("bad topic/with space".to_string()),
         whisper_model_path: None,
+        agent_workspaces: Default::default(),
     };
     assert!(write_setup_bundle(output_without_topic.path(), &bad_answers).is_err());
 }
@@ -654,6 +667,7 @@ fn setup_wizard_writes_whisper_model_and_detects_home_ggml_small() {
         public_host: None,
         ntfy_topic: None,
         whisper_model_path: None,
+        agent_workspaces: Default::default(),
     };
     let outcome_none =
         write_setup_bundle(output_default.path(), &answers_none).expect("write default bundle");
@@ -717,6 +731,7 @@ fn setup_wizard_tailscale_magicdns_uses_https_and_loopback_enterprise_safe() {
         public_host: Some("corp-laptop.tail999.ts.net.".to_string()),
         ntfy_topic: None,
         whisper_model_path: None,
+        agent_workspaces: Default::default(),
     };
     let outcome = write_setup_bundle(output.path(), &answers).expect("write tailscale bundle");
     assert_eq!(outcome.broker_url, "https://corp-laptop.tail999.ts.net");
@@ -748,6 +763,7 @@ fn setup_wizard_tailscale_rejects_plain_http_url_before_writing_secrets() {
             public_host,
             ntfy_topic: None,
             whisper_model_path: None,
+            agent_workspaces: Default::default(),
         };
         let err = write_setup_bundle(output.path(), &answers)
             .expect_err("plain HTTP tailscale URL must be rejected");

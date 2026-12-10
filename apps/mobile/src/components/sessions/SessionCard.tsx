@@ -8,6 +8,7 @@ import { REAL_ANTIGRAVITY_MODELS, renderModelGlyph } from '../AntigravityHeaderF
 import { ArchiveIcon, ChevronRightIcon, PinIcon } from '../icons';
 import { normalizeModelTier } from '../galaxy/galaxyTypes';
 import { ModelSelectorBar } from './ModelSelectorBar';
+import { formatProviderName } from './agentChoice';
 
 interface Props {
   item: AgentSession;
@@ -26,11 +27,6 @@ function shortWorkspace(raw: string): string {
   return parts[parts.length - 1] || raw;
 }
 
-function formatProviderName(raw: string): string {
-  const trimmed = raw.trim().toLowerCase();
-  if (!trimmed) return 'Agente';
-  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
-}
 
 export const SessionCard: React.FC<Props> = ({
   item,

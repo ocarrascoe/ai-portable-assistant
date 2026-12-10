@@ -129,12 +129,28 @@ After `--install-bridge` / `-InstallBridge`, open VS Code Command Palette (`Cmd+
 | Capability | `enterprise_safe` (Default) | `personal` |
 | :--- | :--- | :--- |
 | Network Binding | Loopback (`127.0.0.1`) or Tailscale Serve / `lan_tls` | Flexible (loopback, Tailscale, LAN TLS) |
-| Coding Agent | `copilot` via `127.0.0.1:8766` bridge | `copilot` or local `antigravity` daemon |
+| Coding Agent | `copilot` via `127.0.0.1:8766` bridge (add `antigravity` explicitly with `--agent copilot,antigravity`) | `copilot`, local `antigravity` daemon, or both |
 | Workspace Access | Canonical allowlist (`ALLOWED_WORKSPACES`) | Canonical allowlist (`ALLOWED_WORKSPACES`) |
 | Issue Trackers | `none`, `jira`, `local_markdown` only | `none`, `jira`, `local_markdown`, `notion` |
 | Push Notifications | Blind Push (redacted: no code, paths, or repo names) | Full summary or Blind Push |
 | Speech-to-Text | 100% local (`whisper-cli` + `ggml-small.bin`) | Local `whisper-cli` |
 | Human Approval Gate | Required (`WAITING` state) for edits/commands | Configurable |
+
+### Using Copilot and Antigravity Together
+
+One broker can serve several agents at once, for example company GitHub Copilot plus a personal Antigravity install on the same work computer. Pass them comma-separated (the first one is the default):
+
+```bash
+./scripts/aipa-setup.sh --non-interactive --profile enterprise_safe \
+  --agent copilot,antigravity \
+  --workspace "$HOME/Work" --workspace "$HOME/Personal" \
+  --agent-workspace antigravity="$HOME/Personal" \
+  ...
+```
+
+- The app lists chats from both agents, each tagged with its agent, and asks which one to use when you start a new chat. Disconnected agents are shown but can't be selected.
+- `--agent-workspace <agent>=<path>` (repeatable) limits that agent to those folders: the app only lists, continues, approves or starts its chats there. The path must sit inside a `--workspace`. On a company machine, use it to keep a personal agent away from company repositories.
+- Existing configs keep working: `AIPA_ENABLED_AGENTS=copilot,antigravity` and `AIPA_AGENT_WORKSPACES_ANTIGRAVITY=<paths>` can be added to `~/.aipa/.env`.
 
 ---
 

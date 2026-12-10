@@ -30,9 +30,10 @@ use crate::approval_auth::ApprovalAuthority;
 use crate::config::{BrokerConfig, SecurityProfile};
 use crate::extensions::{ExtensionModule, default_extensions, permitted_extensions};
 use crate::notification_history::NotificationCenterStore;
-use crate::providers::agent::AgentProvider;
 use crate::providers::agent::antigravity::AntigravityProvider;
 use crate::providers::agent::copilot::GitHubCopilotProvider;
+use crate::providers::agent::router::AgentRouter;
+use crate::providers::agent::{AgentProvider, AgentStatus};
 use crate::providers::tracker::{TaskTrackerProvider, build_tracker_provider};
 use crate::routes::agents::{StateStreamEvent, extract_device_id, record_audit};
 
@@ -66,11 +67,22 @@ impl fmt::Debug for AppState {
 impl AppState {
     #[must_use]
     pub fn new(config: BrokerConfig) -> Self {
-        let agent_provider: Arc<dyn AgentProvider> =
-            match config.agent_provider.trim().to_ascii_lowercase().as_str() {
-                "antigravity" => Arc::new(AntigravityProvider::from_config(&config)),
-                _ => Arc::new(GitHubCopilotProvider::from_config(&config)),
-            };
+        let mut providers: Vec<Arc<dyn AgentProvider>> = config
+            .enabled_agent_ids()
+            .into_iter()
+            .map(|id| -> Arc<dyn AgentProvider> {
+                let scoped = config.scoped_to_agent(id);
+                match id {
+                    "antigravity" => Arc::new(AntigravityProvider::from_config(&scoped)),
+                    _ => Arc::new(GitHubCopilotProvider::from_config(&scoped)),
+                }
+            })
+            .collect();
+        let agent_provider: Arc<dyn AgentProvider> = if providers.len() == 1 {
+            providers.remove(0)
+        } else {
+            Arc::new(AgentRouter::new(providers))
+        };
         Self::with_provider(config, agent_provider)
     }
 
@@ -154,12 +166,16 @@ pub struct CapabilitiesFeatures {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct CapabilitiesResponse {
     pub profile: SecurityProfile,
+    /// Default agent for new chats.
     pub agent_provider: String,
     pub tracker_provider: String,
     pub agent_connected: bool,
     pub features: CapabilitiesFeatures,
     #[serde(default)]
     pub extensions: Vec<String>,
+    /// Every enabled agent; clients let the user pick one when starting a chat.
+    #[serde(default)]
+    pub agents: Vec<AgentStatus>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -219,7 +235,8 @@ async fn health_handler() -> Json<HealthResponse> {
 
 async fn capabilities_handler(State(state): State<Arc<AppState>>) -> Json<CapabilitiesResponse> {
     let cfg = &state.config;
-    let agent_connected = state.agent_provider.health_check().await.unwrap_or(false);
+    let agents = state.agent_provider.agent_statuses().await;
+    let agent_connected = agents.iter().any(|agent| agent.connected);
     let extensions = permitted_extensions(&state.extensions, cfg.profile)
         .into_iter()
         .map(|ext| ext.id().trim_matches('/').to_string())
@@ -227,11 +244,12 @@ async fn capabilities_handler(State(state): State<Arc<AppState>>) -> Json<Capabi
 
     Json(CapabilitiesResponse {
         profile: cfg.profile,
-        agent_provider: cfg.agent_provider.clone(),
+        agent_provider: cfg.default_agent_id().to_string(),
         tracker_provider: cfg.tracker_provider.clone(),
         agent_connected,
         features: build_capabilities_features(cfg),
         extensions,
+        agents,
     })
 }
 
@@ -293,7 +311,7 @@ async fn onboarding_pair_handler(
         device_id,
         device_key_registered,
         profile: cfg.profile,
-        agent_provider: cfg.agent_provider.clone(),
+        agent_provider: cfg.default_agent_id().to_string(),
         tracker_provider: cfg.tracker_provider.clone(),
         agent_connected,
         features: build_capabilities_features(cfg),

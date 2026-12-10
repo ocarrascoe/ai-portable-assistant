@@ -245,6 +245,7 @@ const AipaMainScreen: React.FC = () => {
         enterprise_safe: isSafe,
       },
       extensions: [],
+      agents: [],
     };
   }, [capabilities, activeProfile]);
 
@@ -797,15 +798,17 @@ const AipaMainScreen: React.FC = () => {
         onSetAnchor={(sessionId) => {
           if (activeProfile) setProfileAnchorSession(activeProfile.id, sessionId);
         }}
-        onCreateSession={async (workspace, prompt) => {
+        onCreateSession={async (workspace, prompt, agent) => {
           await withBusyAction(async () => {
             const created = await client?.createSession({
               workspace,
               initial_prompt: prompt || undefined,
+              ...(agent ? { agent } : {}),
             });
             if (created) openSessionTranscript(created);
           });
         }}
+        agents={effectiveCapabilities.agents}
       />
 
       <TranscriptModal

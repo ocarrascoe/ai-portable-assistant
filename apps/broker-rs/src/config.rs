@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::net::{IpAddr, SocketAddr};
@@ -5,6 +6,19 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+/// Coding agents the broker can route sessions to.
+pub const KNOWN_AGENTS: [&str; 2] = ["copilot", "antigravity"];
+
+/// Normalize agent aliases (`github-copilot` -> `copilot`); returns `None` for unknown agents.
+#[must_use]
+pub fn normalize_agent_id(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "copilot" | "github-copilot" => Some("copilot"),
+        "antigravity" => Some("antigravity"),
+        _ => None,
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -32,7 +46,16 @@ impl SecurityProfile {
 #[serde(default)]
 pub struct BrokerConfig {
     pub profile: SecurityProfile,
+    /// Default agent for new sessions. Always enabled.
     pub agent_provider: String,
+    /// Additional agents enabled alongside `agent_provider`, e.g. company Copilot plus a
+    /// personal Antigravity install on the same workstation. Users pick one per chat.
+    #[serde(default)]
+    pub enabled_agents: Vec<String>,
+    /// Optional per-agent workspace allowlists (each must sit inside `allowed_workspaces`).
+    /// Use it to keep a personal agent away from company repositories.
+    #[serde(default)]
+    pub agent_workspaces: BTreeMap<String, Vec<PathBuf>>,
     pub tracker_provider: String,
     pub allowed_workspaces: Vec<PathBuf>,
     pub bind_addr: String,
@@ -74,6 +97,8 @@ impl Default for BrokerConfig {
         Self {
             profile: SecurityProfile::EnterpriseSafe,
             agent_provider: "copilot".to_string(),
+            enabled_agents: Vec::new(),
+            agent_workspaces: BTreeMap::new(),
             tracker_provider: "none".to_string(),
             allowed_workspaces: Vec::new(),
             bind_addr: "127.0.0.1:8765".to_string(),
@@ -115,6 +140,8 @@ pub enum ConfigError {
     Parse(#[from] toml::de::Error),
     #[error("invalid security profile '{0}'")]
     InvalidProfile(String),
+    #[error("unknown coding agent '{0}' (expected copilot or antigravity)")]
+    InvalidAgent(String),
     #[error("transport security error: {0}")]
     InvalidTransportSecurity(String),
 }
@@ -163,6 +190,27 @@ impl BrokerConfig {
         }
 
         apply_string_lookup(&get_var, "AIPA_AGENT_PROVIDER", &mut self.agent_provider);
+        if let Some(raw) = get_var("AIPA_ENABLED_AGENTS") {
+            self.enabled_agents = raw
+                .split(',')
+                .map(str::trim)
+                .filter(|item| !item.is_empty())
+                .map(ToString::to_string)
+                .collect();
+        }
+        for agent in KNOWN_AGENTS {
+            let var = format!("AIPA_AGENT_WORKSPACES_{}", agent.to_ascii_uppercase());
+            if let Some(raw) = get_var(&var) {
+                let paths: Vec<PathBuf> = env::split_paths(&raw)
+                    .filter(|item| !item.as_os_str().is_empty())
+                    .collect();
+                if paths.is_empty() {
+                    self.agent_workspaces.remove(agent);
+                } else {
+                    self.agent_workspaces.insert(agent.to_string(), paths);
+                }
+            }
+        }
         apply_string_lookup(
             &get_var,
             "AIPA_TRACKER_PROVIDER",
@@ -283,6 +331,85 @@ impl BrokerConfig {
             }
         }
         Ok(())
+    }
+
+    /// Enabled agents with the default (`agent_provider`) first, normalized and deduplicated.
+    /// Unknown names are skipped here; [`Self::validate_agents`] reports them at startup.
+    #[must_use]
+    pub fn enabled_agent_ids(&self) -> Vec<&'static str> {
+        let mut ids: Vec<&'static str> = Vec::new();
+        let default_agent = normalize_agent_id(&self.agent_provider).unwrap_or("copilot");
+        ids.push(default_agent);
+        for raw in &self.enabled_agents {
+            if let Some(id) = normalize_agent_id(raw)
+                && !ids.contains(&id)
+            {
+                ids.push(id);
+            }
+        }
+        ids
+    }
+
+    #[must_use]
+    pub fn default_agent_id(&self) -> &'static str {
+        self.enabled_agent_ids()[0]
+    }
+
+    /// `None` for the default agent so single-agent providers keep their own routing.
+    #[must_use]
+    pub fn explicit_agent<'a>(&self, agent: &'a str) -> Option<&'a str> {
+        (agent != self.default_agent_id()).then_some(agent)
+    }
+
+    #[must_use]
+    pub fn is_agent_enabled(&self, agent: &str) -> bool {
+        normalize_agent_id(agent).is_some_and(|id| self.enabled_agent_ids().contains(&id))
+    }
+
+    /// Extra workspace allowlist for an agent, when configured (applied on top of
+    /// `allowed_workspaces`).
+    #[must_use]
+    pub fn agent_workspace_allowlist(&self, agent: &str) -> Option<&[PathBuf]> {
+        normalize_agent_id(agent)
+            .and_then(|id| self.agent_workspaces.get(id))
+            .filter(|roots| !roots.is_empty())
+            .map(Vec::as_slice)
+    }
+
+    /// Fail closed on unknown agent names so a typo never silently disables a restriction, and
+    /// on per-agent roots outside `allowed_workspaces` (an agent may only be narrowed).
+    pub fn validate_agents(&self) -> Result<(), ConfigError> {
+        let mut names: Vec<&str> = vec![self.agent_provider.as_str()];
+        names.extend(self.enabled_agents.iter().map(String::as_str));
+        names.extend(self.agent_workspaces.keys().map(String::as_str));
+        for name in names {
+            if normalize_agent_id(name).is_none() {
+                return Err(ConfigError::InvalidAgent(name.trim().to_string()));
+            }
+        }
+        for (agent, roots) in &self.agent_workspaces {
+            for root in roots {
+                if crate::security::resolve_safe_workspace(&self.allowed_workspaces, root).is_err()
+                {
+                    return Err(ConfigError::InvalidAgent(format!(
+                        "{agent}: workspace '{}' is not inside allowed_workspaces",
+                        root.display()
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Config handed to one agent's provider: its workspace allowlist is narrowed to the
+    /// agent's own roots, so listing, continuing and approving existing chats obey it too.
+    #[must_use]
+    pub fn scoped_to_agent(&self, agent: &str) -> Self {
+        let mut scoped = self.clone();
+        if let Some(roots) = self.agent_workspace_allowlist(agent) {
+            scoped.allowed_workspaces = roots.to_vec();
+        }
+        scoped
     }
 
     /// Return whether task tracking is enabled for the active security profile.

@@ -52,6 +52,7 @@ describe('extension registry and customizer prompt', () => {
         enterprise_safe: true,
       },
       extensions: ['ci-monitor', 'home-automation'],
+      agents: [],
     };
 
     const active = resolveActiveCustomModules(caps, sampleModules);
@@ -70,6 +71,7 @@ describe('extension registry and customizer prompt', () => {
         enterprise_safe: false,
       },
       extensions: ['ci-monitor', 'home-automation'],
+      agents: [],
     };
 
     const active = resolveActiveCustomModules(caps, sampleModules);
@@ -88,6 +90,7 @@ describe('extension registry and customizer prompt', () => {
         enterprise_safe: false,
       },
       extensions: ['ci-monitor'],
+      agents: [],
     };
 
     const active = resolveActiveCustomModules(caps, sampleModules);

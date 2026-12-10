@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::env;
 use std::fmt::Write as _;
 use std::fs;
@@ -13,7 +14,7 @@ use tempfile::{Builder as TempDirBuilder, NamedTempFile};
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::config::{BrokerConfig, SecurityProfile};
+use crate::config::{BrokerConfig, SecurityProfile, normalize_agent_id};
 use crate::security::hash_token;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,6 +39,7 @@ pub struct EnvironmentReport {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SetupAnswers {
     pub profile: SecurityProfile,
+    /// One agent or a comma-separated list (`copilot,antigravity`); the first is the default.
     pub agent_provider: String,
     pub tracker_provider: String,
     pub workspaces: Vec<PathBuf>,
@@ -49,6 +51,9 @@ pub struct SetupAnswers {
     pub ntfy_topic: Option<String>,
     #[serde(default)]
     pub whisper_model_path: Option<PathBuf>,
+    /// Optional per-agent workspace allowlists, e.g. keep personal Antigravity on personal repos.
+    #[serde(default)]
+    pub agent_workspaces: BTreeMap<String, Vec<PathBuf>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,8 +76,12 @@ pub struct SetupOutcome {
 pub enum SetupError {
     #[error("invalid workspace configuration: {0}")]
     InvalidWorkspace(String),
-    #[error("unsupported agent provider '{0}' (expected copilot or antigravity)")]
+    #[error(
+        "unsupported agent provider '{0}' (expected copilot, antigravity, or copilot,antigravity)"
+    )]
     InvalidAgentProvider(String),
+    #[error("invalid agent workspace: {0}")]
+    InvalidAgentWorkspace(String),
     #[error("unsupported tracker provider '{0}' (expected none, jira, local_markdown, or notion)")]
     InvalidTrackerProvider(String),
     #[error("tracker provider '{0}' is not permitted under enterprise_safe profile")]
@@ -174,7 +183,8 @@ pub fn write_setup_bundle(
     output_dir: &Path,
     answers: &SetupAnswers,
 ) -> Result<SetupOutcome, SetupError> {
-    let agent_provider = normalize_agent_provider(&answers.agent_provider)?;
+    let agents = normalize_agent_list(&answers.agent_provider)?;
+    let agent_provider = agents[0].to_string();
     let tracker_provider = normalize_tracker_provider(answers.profile, &answers.tracker_provider)?;
     let network_mode = normalize_network_mode(&answers.network_mode)?;
     let bind_addr = validate_bind_addr(&answers.bind_addr)?;
@@ -182,6 +192,8 @@ pub fn write_setup_bundle(
     let ntfy_topic = validate_ntfy_topic(answers.ntfy_topic.as_deref())?;
     let whisper_model_path = validate_whisper_model_path(answers.whisper_model_path.as_deref())?;
     let workspaces = validate_workspaces(&answers.workspaces)?;
+    let agent_workspaces =
+        validate_agent_workspaces(&answers.agent_workspaces, &agents, &workspaces)?;
 
     fs::create_dir_all(output_dir)?;
 
@@ -213,6 +225,8 @@ pub fn write_setup_bundle(
     let config = BrokerConfig {
         profile: answers.profile,
         agent_provider: agent_provider.clone(),
+        enabled_agents: agents.iter().map(ToString::to_string).collect(),
+        agent_workspaces,
         tracker_provider: tracker_provider.clone(),
         allowed_workspaces: workspaces.clone(),
         bind_addr: bind_addr.clone(),
@@ -260,7 +274,7 @@ pub fn write_setup_bundle(
         tls_cert_path,
         tls_key_path,
         profile: answers.profile,
-        agent_provider,
+        agent_provider: agents.join(","),
         tracker_provider,
         token_hash,
         raw_token,
@@ -270,12 +284,54 @@ pub fn write_setup_bundle(
     })
 }
 
-fn normalize_agent_provider(raw: &str) -> Result<String, SetupError> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "copilot" | "github-copilot" => Ok("copilot".to_string()),
-        "antigravity" => Ok("antigravity".to_string()),
-        _ => Err(SetupError::InvalidAgentProvider(raw.trim().to_string())),
+/// Parse `copilot`, `antigravity` or a comma-separated list; the first entry is the default agent.
+fn normalize_agent_list(raw: &str) -> Result<Vec<&'static str>, SetupError> {
+    let mut agents: Vec<&'static str> = Vec::new();
+    for item in raw
+        .split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+    {
+        let id = normalize_agent_id(item)
+            .ok_or_else(|| SetupError::InvalidAgentProvider(item.to_string()))?;
+        if !agents.contains(&id) {
+            agents.push(id);
+        }
     }
+    if agents.is_empty() {
+        return Err(SetupError::InvalidAgentProvider(raw.trim().to_string()));
+    }
+    Ok(agents)
+}
+
+fn validate_agent_workspaces(
+    raw: &BTreeMap<String, Vec<PathBuf>>,
+    agents: &[&'static str],
+    allowed_workspaces: &[PathBuf],
+) -> Result<BTreeMap<String, Vec<PathBuf>>, SetupError> {
+    let mut out = BTreeMap::new();
+    for (name, paths) in raw {
+        let agent = normalize_agent_id(name)
+            .ok_or_else(|| SetupError::InvalidAgentProvider(name.trim().to_string()))?;
+        if !agents.contains(&agent) {
+            return Err(SetupError::InvalidAgentWorkspace(format!(
+                "agent '{agent}' is not enabled (add it to --agent)"
+            )));
+        }
+        let canonical = validate_workspaces(paths)?;
+        for path in &canonical {
+            if crate::security::resolve_safe_workspace(allowed_workspaces, path).is_err() {
+                return Err(SetupError::InvalidAgentWorkspace(format!(
+                    "'{}' for agent '{agent}' is outside the allowed workspaces",
+                    path.display()
+                )));
+            }
+        }
+        out.entry(agent.to_string())
+            .or_insert_with(Vec::new)
+            .extend(canonical);
+    }
+    Ok(out)
 }
 
 fn normalize_tracker_provider(profile: SecurityProfile, raw: &str) -> Result<String, SetupError> {
@@ -679,6 +735,23 @@ fn build_env_content(
     let _ = writeln!(out, "# AIPA Broker environment configuration (mode 0600)");
     write_env_kv(&mut out, "AIPA_SECURITY_PROFILE", config.profile.as_str());
     write_env_kv(&mut out, "AIPA_AGENT_PROVIDER", &config.agent_provider);
+    if config.enabled_agents.len() > 1 {
+        write_env_kv(
+            &mut out,
+            "AIPA_ENABLED_AGENTS",
+            &config.enabled_agents.join(","),
+        );
+    }
+    for (agent, roots) in &config.agent_workspaces {
+        let joined = env::join_paths(roots)
+            .map(|v| v.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        write_env_kv(
+            &mut out,
+            &format!("AIPA_AGENT_WORKSPACES_{}", agent.to_ascii_uppercase()),
+            &joined,
+        );
+    }
     write_env_kv(&mut out, "AIPA_TRACKER_PROVIDER", &config.tracker_provider);
     write_env_kv(&mut out, "AIPA_BIND_ADDR", &config.bind_addr);
     write_env_kv(&mut out, "AIPA_ALLOWED_WORKSPACES", &joined_workspaces);
@@ -811,6 +884,7 @@ struct SetupCliOptions {
     output_dir: Option<PathBuf>,
     profile: Option<SecurityProfile>,
     agent_provider: Option<String>,
+    agent_workspaces: BTreeMap<String, Vec<PathBuf>>,
     tracker_provider: Option<String>,
     workspaces: Vec<PathBuf>,
     bind_addr: Option<String>,
@@ -847,6 +921,21 @@ pub fn run_setup_cli(args: &[String]) -> Result<(), SetupError> {
 
     let outcome = write_setup_bundle(&output_dir, &answers)?;
     print_setup_outcome(&outcome);
+    if outcome.profile.is_enterprise_safe()
+        && outcome
+            .agent_provider
+            .split(',')
+            .any(|a| a == "antigravity")
+        && outcome.agent_provider.contains(',')
+        && !answers
+            .agent_workspaces
+            .keys()
+            .any(|k| normalize_agent_id(k) == Some("antigravity"))
+    {
+        println!(
+            "  Warning:     antigravity can start chats in every allowed workspace; use --agent-workspace antigravity=<PATH> to keep a personal agent away from company repositories."
+        );
+    }
     if let Some(topic) = answers.ntfy_topic.as_deref() {
         println!("  ntfy topic:  {topic} (subscribe in the ntfy mobile app)");
     }
@@ -870,9 +959,22 @@ fn parse_cli_args(args: &[String]) -> Result<SetupCliOptions, SetupError> {
                 idx += 1;
                 opts.profile = Some(parse_profile(next_arg(args, idx, "--profile")?)?);
             }
-            "--agent" => {
+            "--agent" | "--agents" => {
                 idx += 1;
                 opts.agent_provider = Some(next_arg(args, idx, "--agent")?.to_string());
+            }
+            "--agent-workspace" => {
+                idx += 1;
+                let raw = next_arg(args, idx, "--agent-workspace")?;
+                let (agent, path) = raw.split_once('=').ok_or_else(|| {
+                    SetupError::InvalidArgs(format!(
+                        "--agent-workspace expects AGENT=PATH, got '{raw}'"
+                    ))
+                })?;
+                opts.agent_workspaces
+                    .entry(agent.trim().to_string())
+                    .or_default()
+                    .push(PathBuf::from(path.trim()));
             }
             "--tracker" => {
                 idx += 1;
@@ -985,6 +1087,7 @@ fn resolve_non_interactive_answers(
             .whisper_model_path
             .clone()
             .or_else(|| report.whisper_model.clone()),
+        agent_workspaces: opts.agent_workspaces.clone(),
     })
 }
 
@@ -1019,7 +1122,7 @@ fn prompt_interactive_answers(
         None => prompt_line(
             &mut reader,
             &mut stdout,
-            "Agent provider [copilot/antigravity]",
+            "Agents (first is default) [copilot/antigravity/copilot,antigravity]",
             "copilot",
         )?,
     };
@@ -1132,6 +1235,7 @@ fn prompt_interactive_answers(
         public_host: opts.public_host.clone(),
         ntfy_topic,
         whisper_model_path,
+        agent_workspaces: opts.agent_workspaces.clone(),
     })
 }
 
@@ -1209,7 +1313,12 @@ fn print_setup_usage() {
     println!("  --non-interactive        Write config from flags/defaults without prompting");
     println!("  --output-dir <DIR>       Target directory for aipa.toml and .env (default: .)");
     println!("  --profile <PROFILE>      enterprise_safe | personal");
-    println!("  --agent <AGENT>          copilot | antigravity");
+    println!(
+        "  --agent <AGENTS>         copilot | antigravity | copilot,antigravity (first is default)"
+    );
+    println!(
+        "  --agent-workspace <A=P>  Restrict agent A to workspace P (repeatable, inside --workspace)"
+    );
     println!("  --tracker <TRACKER>      none | jira | local_markdown | notion");
     println!("  --workspace <PATH>       Allowed workspace directory (repeatable)");
     println!("  --workspaces <P1:P2>     Colon-separated allowed workspace directories");

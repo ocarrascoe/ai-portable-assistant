@@ -12,7 +12,9 @@ use serde::{Deserialize, Serialize};
 use crate::AppState;
 use crate::providers::agent::CreateSessionRequest;
 use crate::providers::tracker::{TrackerItem, validate_tracker_item_id};
-use crate::routes::agents::{emit_state_event, extract_device_id, record_audit};
+use crate::routes::agents::{
+    emit_state_event, extract_device_id, record_audit, resolve_agent_workspace,
+};
 use crate::security::{SecurityError, resolve_safe_workspace};
 
 #[derive(Debug, Serialize)]
@@ -27,6 +29,9 @@ struct DispatchPayload {
     workspace: Option<PathBuf>,
     #[serde(default)]
     session_id: Option<String>,
+    /// Agent for a new session (ignored when dispatching into an existing session).
+    #[serde(default)]
+    agent: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -168,14 +173,26 @@ async fn dispatch_item_handler(
             }
         }
     } else {
-        let workspace = safe_workspace.unwrap_or_default();
+        let requested_ws = safe_workspace.unwrap_or_default();
+        let (agent, workspace) =
+            match resolve_agent_workspace(&state, payload.agent.as_deref(), &requested_ws) {
+                Ok(resolved) => resolved,
+                Err(response) => {
+                    record_audit(&state, &device_id, "workspace_access", "denied");
+                    return response;
+                }
+            };
         let req = CreateSessionRequest {
             workspace,
             title: Some(format!("Task {id}")),
             initial_prompt: Some(prompt),
             model: None,
         };
-        match state.agent_provider.create_session(req).await {
+        match state
+            .agent_provider
+            .create_session_for_agent(state.config.explicit_agent(agent), req)
+            .await
+        {
             Ok(mut session) => {
                 state
                     .approval_authority

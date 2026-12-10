@@ -12,6 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type {
   AgentSession,
+  AgentStatus,
   AipaBrokerClient,
   QuotaResponse,
   WorkspaceEntry,
@@ -20,6 +21,7 @@ import { useAppTheme } from '../../theme/useAppTheme';
 import { AntigravityIcon, SearchIcon } from '../icons';
 import { ModalCloseButton } from '../ui/ModalCloseButton';
 import { AgentQuotaCard } from './AgentQuotaCard';
+import { formatProviderName, resolveSelectedAgent } from './agentChoice';
 import { SessionActionsModal } from './SessionActionsModal';
 import { SessionCard } from './SessionCard';
 import {
@@ -46,7 +48,9 @@ interface Props {
   onSelectModel?: (sessionId: string, modelId: string) => void;
   onTogglePin: (sessionId: string) => void;
   onSetAnchor: (sessionId: string | null) => void;
-  onCreateSession: (workspace: string, prompt: string) => Promise<void>;
+  onCreateSession: (workspace: string, prompt: string, agent?: string) => Promise<void>;
+  /** Agents enabled on the broker; a picker is shown when there is more than one. */
+  agents?: AgentStatus[];
 }
 
 export const ConversationsModal: React.FC<Props> = ({
@@ -67,6 +71,7 @@ export const ConversationsModal: React.FC<Props> = ({
   onTogglePin,
   onSetAnchor,
   onCreateSession,
+  agents = [],
 }) => {
   const appTheme = useAppTheme();
   const [scope, setScope] = useState<SessionScopeFilter>('primary');
@@ -75,6 +80,8 @@ export const ConversationsModal: React.FC<Props> = ({
   const [composerOpen, setComposerOpen] = useState(false);
   const [workspaceInput, setWorkspaceInput] = useState('');
   const [promptInput, setPromptInput] = useState('');
+  const [agentChoice, setAgentChoice] = useState<string | null>(null);
+  const selectedAgent = resolveSelectedAgent(agents, agentChoice);
   const [actionsSession, setActionsSession] = useState<AgentSession | null>(null);
   const [actionToast, setActionToast] = useState<string | null>(null);
   const [quota, setQuota] = useState<QuotaResponse | null>(null);
@@ -130,7 +137,7 @@ export const ConversationsModal: React.FC<Props> = ({
     const prompt = promptInput.trim();
     if (!prompt) return;
     const defaultWs = sessions.find((x) => !x.is_subagent)?.workspace || sessions[0]?.workspace || '/workspace';
-    await onCreateSession(workspaceInput.trim() || defaultWs, prompt);
+    await onCreateSession(workspaceInput.trim() || defaultWs, prompt, selectedAgent);
     setPromptInput('');
     setComposerOpen(false);
   };
@@ -321,6 +328,51 @@ export const ConversationsModal: React.FC<Props> = ({
               <Text style={[s.cardTitle, { color: appTheme.colors.textPrimary }]}>
                 Iniciar nueva sesion
               </Text>
+              {selectedAgent ? (
+                <View style={s.agentRow} accessibilityRole="radiogroup">
+                  {agents.map((agent) => {
+                    const active = selectedAgent === agent.id;
+                    return (
+                      <Pressable
+                        key={agent.id}
+                        disabled={!agent.connected}
+                        onPress={() => setAgentChoice(agent.id)}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: active, disabled: !agent.connected }}
+                        accessibilityLabel={`Agente ${formatProviderName(agent.id)}${
+                          agent.connected ? '' : ', sin conexion'
+                        }`}
+                        style={[
+                          s.chip,
+                          {
+                            opacity: agent.connected ? 1 : 0.45,
+                            backgroundColor: active
+                              ? appTheme.colors.activeChipBg
+                              : appTheme.colors.bgElevated,
+                            borderColor: active
+                              ? appTheme.colors.activeChipBorder
+                              : appTheme.colors.borderSubtle,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            s.chipText,
+                            {
+                              color: active
+                                ? appTheme.colors.activeChipText
+                                : appTheme.colors.textSecondary,
+                            },
+                          ]}
+                        >
+                          {formatProviderName(agent.id)}
+                          {agent.connected ? '' : ' · sin conexion'}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
               {workspaces.length > 0 ? (
                 <ScrollView
                   horizontal
@@ -548,6 +600,7 @@ const s = StyleSheet.create({
   toastText: { fontSize: 12.5, fontWeight: '700' },
   composerCard: { borderRadius: 16, borderWidth: 1, padding: 14, gap: 10 },
   cardTitle: { fontSize: 14.5, fontWeight: '700' },
+  agentRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   input: { borderRadius: 12, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 10, fontSize: 13.5 },
   multiInput: { minHeight: 74, textAlignVertical: 'top' },
   createBtn: { minHeight: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },

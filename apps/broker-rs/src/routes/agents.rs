@@ -59,6 +59,9 @@ struct CreateSessionPayload {
     initial_prompt: Option<String>,
     #[serde(default)]
     model: Option<String>,
+    /// Agent that should own the new chat; defaults to the broker's default agent.
+    #[serde(default)]
+    agent: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -197,7 +200,7 @@ pub(crate) fn emit_state_event(
 async fn list_sessions_handler(State(state): State<Arc<AppState>>) -> Response {
     match state.agent_provider.list_sessions().await {
         Ok(mut sessions) => {
-            if state.config.agent_provider == "antigravity"
+            if state.config.is_agent_enabled("antigravity")
                 || !state.config.profile.is_enterprise_safe()
             {
                 enrich_sessions_metadata(
@@ -283,22 +286,48 @@ fn collect_workspace_projects(
     }
 }
 
+/// Resolve the agent for a new session and confine its workspace to the global allowlist and,
+/// when configured, to that agent's own allowlist (e.g. personal Antigravity only on personal repos).
+pub(crate) fn resolve_agent_workspace(
+    state: &AppState,
+    requested_agent: Option<&str>,
+    workspace: &std::path::Path,
+) -> Result<(&'static str, PathBuf), Response> {
+    let agent = match requested_agent.map(str::trim).filter(|raw| !raw.is_empty()) {
+        Some(raw) => match crate::config::normalize_agent_id(raw) {
+            Some(id) if state.config.is_agent_enabled(id) => id,
+            _ => {
+                return Err(AgentError::BadRequest(format!(
+                    "agent '{raw}' is not enabled on this broker"
+                ))
+                .into_response());
+            }
+        },
+        None => state.config.default_agent_id(),
+    };
+    let safe = security::resolve_safe_workspace(&state.config.allowed_workspaces, workspace)
+        .map_err(IntoResponse::into_response)?;
+    if let Some(agent_roots) = state.config.agent_workspace_allowlist(agent) {
+        security::resolve_safe_workspace(agent_roots, &safe)
+            .map_err(IntoResponse::into_response)?;
+    }
+    Ok((agent, safe))
+}
+
 async fn create_session_handler(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     Json(payload): Json<CreateSessionPayload>,
 ) -> Response {
     let device_id = extract_device_id(&headers);
-    let safe_workspace = match security::resolve_safe_workspace(
-        &state.config.allowed_workspaces,
-        &payload.workspace,
-    ) {
-        Ok(path) => path,
-        Err(err) => {
-            record_audit(&state, &device_id, "workspace_access", "denied");
-            return err.into_response();
-        }
-    };
+    let (agent, safe_workspace) =
+        match resolve_agent_workspace(&state, payload.agent.as_deref(), &payload.workspace) {
+            Ok(resolved) => resolved,
+            Err(response) => {
+                record_audit(&state, &device_id, "workspace_access", "denied");
+                return response;
+            }
+        };
 
     let req = CreateSessionRequest {
         workspace: safe_workspace,
@@ -307,7 +336,11 @@ async fn create_session_handler(
         model: payload.model,
     };
 
-    match state.agent_provider.create_session(req).await {
+    match state
+        .agent_provider
+        .create_session_for_agent(state.config.explicit_agent(agent), req)
+        .await
+    {
         Ok(mut session) => {
             state
                 .approval_authority
@@ -593,7 +626,7 @@ async fn list_artifacts_handler(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Response {
-    if state.config.profile.is_enterprise_safe() && state.config.agent_provider != "antigravity" {
+    if state.config.profile.is_enterprise_safe() && !state.config.is_agent_enabled("antigravity") {
         return Json(serde_json::json!({
             "session_id": id,
             "artifacts": [],
@@ -614,7 +647,7 @@ async fn read_artifact_handler(
     State(state): State<Arc<AppState>>,
     Path((id, name)): Path<(String, String)>,
 ) -> Response {
-    if state.config.profile.is_enterprise_safe() && state.config.agent_provider != "antigravity" {
+    if state.config.profile.is_enterprise_safe() && !state.config.is_agent_enabled("antigravity") {
         return (
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({
