@@ -79,6 +79,10 @@ pub enum SetupError {
     DisallowedTrackerForProfile(String),
     #[error("unsupported network mode '{0}' (expected loopback, tailscale, or lan_tls)")]
     InvalidNetworkMode(String),
+    #[error(
+        "tailscale mode produced an insecure broker URL '{0}'; pass --public-host <machine>.<tailnet>.ts.net with a loopback --bind-addr and run `tailscale serve --bg http://127.0.0.1:<port>`, or use --network-mode lan_tls"
+    )]
+    InsecureRemoteUrl(String),
     #[error("invalid bind address '{0}' (expected host:port)")]
     InvalidBindAddr(String),
     #[error("invalid ntfy topic '{0}'")]
@@ -191,6 +195,12 @@ pub fn write_setup_bundle(
     let advertised_host =
         resolve_advertised_host(&bind_addr, &network_mode, public_host.as_deref());
 
+    // Mobile and Watch clients reject remote plain HTTP, so fail before any secrets are written.
+    let broker_url = build_broker_url(&bind_addr, &network_mode, &advertised_host);
+    if network_mode == "tailscale" && !broker_url.starts_with("https://") {
+        return Err(SetupError::InsecureRemoteUrl(broker_url));
+    }
+
     let (tls_cert_path, tls_key_path) = if network_mode == "lan_tls" {
         let san_hosts = vec![advertised_host.clone()];
         let (cert, key) = generate_lan_tls_pair(output_dir, &san_hosts)?;
@@ -235,7 +245,6 @@ pub fn write_setup_bundle(
     );
     write_secret_file(&env_path, &env_content)?;
 
-    let broker_url = build_broker_url(&bind_addr, &network_mode, &advertised_host);
     let pairing_uri = build_pairing_uri(
         &broker_url,
         &raw_token,

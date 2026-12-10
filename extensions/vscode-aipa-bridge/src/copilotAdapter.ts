@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -351,30 +351,39 @@ type BuildProposalOutcome =
   | { action: ProposedAction; omittedNotice?: undefined }
   | { action: null; omittedNotice?: string };
 
+const PROTECTED_EDIT_DIRS = new Set(['.git', '.vscode']);
+
+const HIGH_RISK_DIR_SEGMENTS = new Set(['.github', 'scripts', '.husky', '.cargo']);
+
+const HIGH_RISK_BASENAMES = new Set([
+  'package.json',
+  'pnpm-lock.yaml',
+  'package-lock.json',
+  'yarn.lock',
+  'cargo.toml',
+  'cargo.lock',
+  'build.rs',
+  'pyproject.toml',
+  'makefile',
+  '.npmrc',
+]);
+
+function normalizedSegments(relPath: string): string[] {
+  return relPath.replace(/\\/g, '/').toLowerCase().split('/').filter(Boolean);
+}
+
+// Checked at any depth: a session workspace can be a parent folder holding several repos.
 function isForbiddenEditTarget(relPath: string): boolean {
-  const normalized = relPath.replace(/\\/g, '/').toLowerCase();
-  const segments = normalized.split('/').filter(Boolean);
-  return segments[0] === '.git' || segments[0] === '.vscode';
+  return normalizedSegments(relPath).some((segment) => PROTECTED_EDIT_DIRS.has(segment));
 }
 
 function isHighRiskConfigTarget(relPath: string): boolean {
-  const normalized = relPath.replace(/\\/g, '/').toLowerCase();
-  const base = path.posix.basename(normalized);
-  if (
-    base === 'package.json' ||
-    base === 'pnpm-lock.yaml' ||
-    base === 'package-lock.json' ||
-    base === 'yarn.lock' ||
-    base === 'cargo.toml' ||
-    base === 'cargo.lock' ||
-    base === 'pyproject.toml' ||
-    base === 'makefile' ||
-    base.startsWith('.env')
-  ) {
+  const segments = normalizedSegments(relPath);
+  const base = segments[segments.length - 1] ?? '';
+  if (HIGH_RISK_BASENAMES.has(base) || base.startsWith('.env') || base.startsWith('.yarnrc')) {
     return true;
   }
-  const firstSegment = normalized.split('/').filter(Boolean)[0] ?? '';
-  return firstSegment === '.github' || firstSegment === 'scripts';
+  return segments.slice(0, -1).some((segment) => HIGH_RISK_DIR_SEGMENTS.has(segment));
 }
 
 function buildProposedAction(
@@ -754,6 +763,13 @@ function isDangerousCommandArg(
     }
   }
 
+  // `--config build.rustc-wrapper=...` or `-Z` unstable flags let cargo run arbitrary programs.
+  if (executableName === 'cargo') {
+    if (lower === '--config' || lower.startsWith('--config=') || arg === '-Z' || arg.startsWith('-Z')) {
+      return `Refusing restricted cargo flag '${arg}'`;
+    }
+  }
+
   return null;
 }
 
@@ -878,6 +894,92 @@ function isSafeSeatbeltLiteral(value: string): boolean {
   return value.length > 0 && !/["()\\\r\n\0]/.test(value);
 }
 
+const DARWIN_SANDBOX_EXEC = '/usr/bin/sandbox-exec';
+
+function hasDarwinSandbox(): boolean {
+  return process.platform === 'darwin' && fs.existsSync(DARWIN_SANDBOX_EXEC);
+}
+
+function caseInsensitiveRegexSegment(segment: string): string {
+  return segment
+    .split('')
+    .map((ch) => {
+      const lower = ch.toLowerCase();
+      const upper = ch.toUpperCase();
+      if (lower !== upper) {
+        return `[${upper}${lower}]`;
+      }
+      return ch.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+    })
+    .join('');
+}
+
+// APFS is case-insensitive by default, so `.GIT/hooks` must be denied as well as `.git/hooks`.
+// Writes to these directories from sandboxed code would later run unsandboxed (git hooks,
+// core.fsmonitor in .git/config, VS Code tasks), so they are denied at any depth inside the
+// workspace, which may be a parent folder containing several repositories.
+function buildProtectedWorkspaceWriteDenies(canonicalWorkspace: string): string[] {
+  const escapedRoot = canonicalWorkspace.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+  return [...PROTECTED_EDIT_DIRS].map(
+    (dir) =>
+      `(deny file-write* (regex #"^${escapedRoot}/(.*/)?${caseInsensitiveRegexSegment(dir)}(/|$)"))`,
+  );
+}
+
+// `(allow default)` would otherwise let sandboxed code ask LaunchServices or other apps (via
+// AppleEvents) to launch processes outside the sandbox, e.g. `open evil.command`.
+const DARWIN_ESCAPE_DENIES = [
+  '(deny mach-lookup (global-name-prefix "com.apple.coreservices.") (global-name-prefix "com.apple.lsd."))',
+  '(deny appleevent-send)',
+  '(deny process-exec (literal "/usr/bin/open") (literal "/usr/bin/osascript"))',
+];
+
+export function buildDarwinWriteSandboxProfile(canonicalWorkspace: string): string | null {
+  if (!isSafeSeatbeltLiteral(canonicalWorkspace)) {
+    return null;
+  }
+  return [
+    '(version 1)',
+    '(allow default)',
+    '(deny network*)',
+    ...DARWIN_ESCAPE_DENIES,
+    '(deny file-write*)',
+    `(allow file-write* (subpath "${canonicalWorkspace}") (literal "/dev/null"))`,
+    ...buildProtectedWorkspaceWriteDenies(canonicalWorkspace),
+  ].join('\n');
+}
+
+function runSandboxedWriter(
+  profile: string,
+  bin: string,
+  args: string[],
+  stdinPayload?: Buffer,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(DARWIN_SANDBOX_EXEC, ['-p', profile, bin, ...args], {
+      shell: false,
+      env: buildSanitizedExecEnv(),
+      stdio: ['pipe', 'ignore', 'pipe'],
+      timeout: COMMAND_TIMEOUT_MS,
+    });
+    let stderr = '';
+    child.stderr?.on('data', (chunk: Buffer) => {
+      if (stderr.length < 4096) {
+        stderr += chunk.toString('utf8');
+      }
+    });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (code === 0) {
+        resolve();
+      } else {
+        reject(new Error(`Sandboxed write failed (${path.basename(bin)} exit ${code}): ${stderr.trim()}`));
+      }
+    });
+    child.stdin?.end(stdinPayload ?? Buffer.alloc(0));
+  });
+}
+
 function resolveExecutableOnPath(executable: string): string {
   const rawPath = process.env.PATH ?? '';
   for (const dir of rawPath.split(path.delimiter).filter(Boolean)) {
@@ -935,6 +1037,7 @@ export function buildDarwinSandboxProfile(canonicalWorkspace: string): string | 
     '(version 1)',
     '(allow default)',
     '(deny network-outbound)',
+    ...DARWIN_ESCAPE_DENIES,
     '(deny file-read*)',
     '(allow file-read-metadata)',
     '(allow file-map-executable)',
@@ -947,7 +1050,27 @@ export function buildDarwinSandboxProfile(canonicalWorkspace: string): string | 
     `  (subpath "${canonicalWorkspace}")`,
     '  (subpath "/private/var/folders")',
     '  (literal "/dev/null"))',
+    ...buildProtectedWorkspaceWriteDenies(canonicalWorkspace),
   ].join('\n');
+}
+
+function rejectSymlinkedParents(canonicalBase: string, segments: string[], safeRelPath: string): void {
+  let currentDir = canonicalBase;
+  for (let i = 0; i < segments.length - 1; i += 1) {
+    currentDir = path.join(currentDir, segments[i]);
+    let stat: fs.Stats;
+    try {
+      stat = fs.lstatSync(currentDir);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        return;
+      }
+      throw err;
+    }
+    if (stat.isSymbolicLink() || !stat.isDirectory()) {
+      throw new Error(`Refusing file edit through symlinked or non-directory parent: ${safeRelPath}`);
+    }
+  }
 }
 
 function buildSanitizedExecEnv(): NodeJS.ProcessEnv {
@@ -974,12 +1097,12 @@ export class NodeActionExecutor implements ActionExecutor {
 
     let spawnBin = executable;
     let spawnArgs = args;
-    if (process.platform === 'darwin' && fs.existsSync('/usr/bin/sandbox-exec')) {
+    if (hasDarwinSandbox()) {
       const profile = buildDarwinSandboxProfile(canonicalWorkspace);
       if (!profile) {
         throw new Error('Refusing command: workspace path unsafe for OS sandbox profile');
       }
-      spawnBin = '/usr/bin/sandbox-exec';
+      spawnBin = DARWIN_SANDBOX_EXEC;
       spawnArgs = ['-p', profile, resolveExecutableOnPath(executable), ...args];
     } else if (this.options?.allowUnsandboxedCommands !== true) {
       throw new Error(
@@ -1011,8 +1134,38 @@ export class NodeActionExecutor implements ActionExecutor {
       throw new Error(`Refusing file edit outside allowed workspaces: ${workspace}`);
     }
 
-    // Walk and create parent segments one by one while rejecting any symlink segment.
     const segments = safeRelPath.split(path.sep).filter(Boolean);
+    const absoluteTarget = path.join(canonicalBase, ...segments);
+    if (!isStrictlyInsideCanonicalRoot(canonicalBase, absoluteTarget)) {
+      throw new Error(`Refusing file edit outside workspace: ${filePath}`);
+    }
+    const payload = Buffer.from(content, 'utf8');
+
+    if (hasDarwinSandbox()) {
+      // Userspace checks cannot be atomic in Node (no openat), so the write itself runs under a
+      // Seatbelt profile: the kernel resolves symlinks at open time and denies anything that lands
+      // outside the workspace (or inside .git/.vscode), closing the check-then-write race.
+      const profile = buildDarwinWriteSandboxProfile(canonicalBase);
+      if (!profile) {
+        throw new Error('Refusing file edit: workspace path unsafe for OS sandbox profile');
+      }
+      rejectSymlinkedParents(canonicalBase, segments, safeRelPath);
+      await runSandboxedWriter(profile, '/bin/mkdir', ['-p', '--', path.dirname(absoluteTarget)]);
+      rejectSymlinkedParents(canonicalBase, segments, safeRelPath);
+      try {
+        if (fs.lstatSync(absoluteTarget).isSymbolicLink()) {
+          throw new Error(`Refusing file edit through symlinked target: ${safeRelPath}`);
+        }
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+          throw err;
+        }
+      }
+      await runSandboxedWriter(profile, '/bin/dd', [`of=${absoluteTarget}`, 'bs=65536'], payload);
+      return `Updated ${safeRelPath} (${payload.byteLength} bytes)`;
+    }
+
+    // Walk and create parent segments one by one while rejecting any symlink segment.
     let currentDir = canonicalBase;
     for (let i = 0; i < segments.length - 1; i += 1) {
       const nextDir = path.join(currentDir, segments[i]);
@@ -1035,23 +1188,23 @@ export class NodeActionExecutor implements ActionExecutor {
       currentDir = realNext;
     }
 
-    const leafName = segments[segments.length - 1];
-    const absoluteTarget = path.join(currentDir, leafName);
-    if (!isStrictlyInsideCanonicalRoot(canonicalBase, absoluteTarget)) {
-      throw new Error(`Refusing file edit outside workspace: ${filePath}`);
-    }
+    const fallbackTarget = path.join(currentDir, segments[segments.length - 1]);
 
     // Open with O_NOFOLLOW (without O_TRUNC) so kernel rejects leaf symlinks atomically,
-    // then re-verify canonical path & inode match before truncating and writing bytes.
+    // then re-verify the opened descriptor before truncating and writing bytes.
     const openFlags =
       fs.constants.O_WRONLY |
       fs.constants.O_CREAT |
       (typeof fs.constants.O_NOFOLLOW === 'number' ? fs.constants.O_NOFOLLOW : 0);
-    const fd = fs.openSync(absoluteTarget, openFlags, 0o644);
+    const fd = fs.openSync(fallbackTarget, openFlags, 0o644);
     try {
       const fdStat = fs.fstatSync(fd);
-      const pathStat = fs.lstatSync(absoluteTarget);
-      const realTarget = fs.realpathSync(absoluteTarget);
+      const pathStat = fs.lstatSync(fallbackTarget);
+      // On Linux the descriptor's real path is authoritative even if a parent was swapped after open.
+      const realTarget =
+        process.platform === 'linux'
+          ? fs.readlinkSync(`/proc/self/fd/${fd}`)
+          : fs.realpathSync(fallbackTarget);
       if (
         pathStat.isSymbolicLink() ||
         !fdStat.isFile() ||
@@ -1061,7 +1214,6 @@ export class NodeActionExecutor implements ActionExecutor {
       ) {
         throw new Error(`Refusing file edit due to concurrent path/symlink modification: ${filePath}`);
       }
-      const payload = Buffer.from(content, 'utf8');
       fs.ftruncateSync(fd, 0);
       fs.writeSync(fd, payload, 0, payload.length, 0);
       return `Updated ${safeRelPath} (${payload.byteLength} bytes)`;

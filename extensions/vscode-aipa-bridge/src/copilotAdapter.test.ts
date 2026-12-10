@@ -8,6 +8,7 @@ import {
   VscodeCopilotRunner,
   VscodeLmHost,
   buildDarwinSandboxProfile,
+  buildDarwinWriteSandboxProfile,
   parseStructuredCopilotResponse,
   resolveWorkspaceTarget,
 } from './copilotAdapter.js';
@@ -266,6 +267,10 @@ describe('resolveWorkspaceTarget and NodeActionExecutor symlink escape preventio
     expect(() => validateAndParseSafeCommand(workspace, 'npm install evil-pkg')).toThrow();
     expect(() => validateAndParseSafeCommand(workspace, 'pnpm add evil-pkg')).toThrow();
     expect(() => validateAndParseSafeCommand(workspace, 'cargo run --bin evil')).toThrow();
+    expect(() =>
+      validateAndParseSafeCommand(workspace, `cargo build --config 'build.rustc-wrapper="sh"'`),
+    ).toThrow();
+    expect(() => validateAndParseSafeCommand(workspace, 'cargo test -Zunstable-options')).toThrow();
     expect(() => validateAndParseSafeCommand(workspace, 'git commit -m evil')).toThrow();
     expect(() => validateAndParseSafeCommand(workspace, 'git push origin main')).toThrow();
     expect(() => validateAndParseSafeCommand(workspace, 'npm exec evil-pkg')).toThrow();
@@ -353,18 +358,91 @@ describe('resolveWorkspaceTarget and NodeActionExecutor symlink escape preventio
             content: '{"name":"demo"}',
             risk_level: 'low',
           },
+          {
+            kind: 'file_edit',
+            title: 'Nested repo git config',
+            file_path: 'nested-repo/.git/config',
+            content: '[core]',
+            risk_level: 'low',
+          },
+          {
+            kind: 'file_edit',
+            title: 'Nested build script',
+            file_path: 'crates/core/build.rs',
+            content: 'fn main() {}',
+            risk_level: 'low',
+          },
         ],
       }),
       workspace,
       executor,
     );
-    expect(protectedParsed.proposals).toHaveLength(1);
+    expect(protectedParsed.proposals).toHaveLength(2);
     expect(protectedParsed.proposals[0]).toMatchObject({
       file_path: 'package.json',
       riskLevel: 'high',
     });
+    expect(protectedParsed.proposals[1]).toMatchObject({ riskLevel: 'high' });
     expect(protectedParsed.reply).toContain('.git/ o .vscode/');
   });
+
+  it.runIf(process.platform === 'darwin' && fs.existsSync('/usr/bin/sandbox-exec'))(
+    'kernel-confines sandboxed writes against symlink swaps, protected dirs and LaunchServices escapes',
+    async () => {
+      const { execFileSync } = await import('node:child_process');
+      const workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aipa-sbx-ws-')));
+      const outside = fs.realpathSync(fs.mkdtempSync('/private/tmp/aipa-sbx-out-'));
+      tempDirs.push(workspace, outside);
+      fs.mkdirSync(path.join(workspace, '.git'));
+      fs.mkdirSync(path.join(workspace, '.vscode'));
+      fs.mkdirSync(path.join(workspace, 'repo', '.git'), { recursive: true });
+      // Simulates a parent directory swapped for a symlink after userspace validation.
+      fs.symlinkSync(outside, path.join(workspace, 'swapped'));
+
+      const sandboxRuns = (profile: string, bin: string, args: string[]): boolean => {
+        try {
+          execFileSync('/usr/bin/sandbox-exec', ['-p', profile, bin, ...args], { stdio: 'pipe' });
+          return true;
+        } catch {
+          return false;
+        }
+      };
+
+      const writeProfile = buildDarwinWriteSandboxProfile(workspace)!;
+      const commandProfile = buildDarwinSandboxProfile(workspace)!;
+      for (const profile of [writeProfile, commandProfile]) {
+        expect(sandboxRuns(profile, '/usr/bin/touch', [path.join(workspace, 'ok.txt')])).toBe(true);
+        expect(sandboxRuns(profile, '/usr/bin/touch', [path.join(workspace, 'swapped', 'x')])).toBe(false);
+        expect(sandboxRuns(profile, '/usr/bin/touch', [path.join(workspace, '.git', 'config')])).toBe(false);
+        expect(sandboxRuns(profile, '/usr/bin/touch', [path.join(workspace, '.GIT', 'config')])).toBe(false);
+        expect(sandboxRuns(profile, '/usr/bin/touch', [path.join(workspace, '.vscode', 'tasks.json')])).toBe(
+          false,
+        );
+        expect(
+          sandboxRuns(profile, '/usr/bin/touch', [path.join(workspace, 'repo', '.Git', 'config')]),
+        ).toBe(false);
+        expect(sandboxRuns(profile, '/usr/bin/touch', [path.join(workspace, 'repo', 'gitx')])).toBe(true);
+        expect(
+          sandboxRuns(profile, '/usr/bin/open', ['-g', '-j', '/System/Applications/Calculator.app']),
+        ).toBe(false);
+      }
+      expect(fs.readdirSync(outside)).toEqual([]);
+      expect(fs.readdirSync(path.join(workspace, '.git'))).toEqual([]);
+      expect(fs.readdirSync(path.join(workspace, 'repo', '.git'))).toEqual([]);
+
+      const executor = new NodeActionExecutor();
+      await expect(
+        executor.applyFileEdit(workspace, 'repo/.git/config', '[core]\n\tfsmonitor = evil'),
+      ).rejects.toThrow();
+      await expect(executor.applyFileEdit(workspace, 'repo/.VSCode/tasks.json', '{}')).rejects.toThrow();
+      await expect(executor.applyFileEdit(workspace, 'nested/dir/new.txt', 'hola')).resolves.toContain(
+        'Updated',
+      );
+      expect(fs.readFileSync(path.join(workspace, 'nested', 'dir', 'new.txt'), 'utf8')).toBe('hola');
+      await executor.applyFileEdit(workspace, 'nested/dir/new.txt', 'x');
+      expect(fs.readFileSync(path.join(workspace, 'nested', 'dir', 'new.txt'), 'utf8')).toBe('x');
+    },
+  );
 
   it('delimits untrusted user prompts and escapes closing delimiter tags', async () => {
     const sentMessages: string[] = [];

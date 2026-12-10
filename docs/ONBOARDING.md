@@ -78,6 +78,7 @@ Under `enterprise_safe`, external pushes use redacted **Blind Push** payloads (s
    - Broker binds safely to `127.0.0.1:8765`.
    - Pass `--network-mode tailscale --public-host <node>.<tailnet>.ts.net`.
    - `setup` generates `Broker URL: https://<node>.<tailnet>.ts.net` using Tailscale's valid certificate on port `443`.
+   - Any `tailscale` configuration that would produce a plain `http://` URL (no MagicDNS `--public-host`, or a non-loopback bind) is rejected before secrets are written, because the iPhone/Watch clients refuse remote HTTP.
 2. **`loopback`**:
    - Broker binds `127.0.0.1:8765`, emits `http://127.0.0.1:8765`. Ideal for local simulators or USB debugging.
 3. **`lan_tls`**:

@@ -110,7 +110,7 @@ fn write_setup_bundle_personal_antigravity_notion_succeeds() {
         workspaces: vec![workspace.path().to_path_buf()],
         bind_addr: "127.0.0.1:8765".to_string(),
         network_mode: "tailscale".to_string(),
-        public_host: None,
+        public_host: Some("home-mac.tail123.ts.net".to_string()),
         ntfy_topic: None,
         whisper_model_path: None,
     };
@@ -141,8 +141,12 @@ fn write_setup_bundle_personal_antigravity_notion_succeeds() {
     assert!(env_raw.contains("AIPA_NOTION_API_TOKEN=''"));
 
     assert!(outcome.pairing_uri.starts_with("aipa://pair?"));
-    assert!(outcome.broker_url.starts_with("http://"));
-    assert!(outcome.pairing_uri.contains("url=http%3A%2F%2F"));
+    assert_eq!(outcome.broker_url, "https://home-mac.tail123.ts.net");
+    assert!(
+        outcome
+            .pairing_uri
+            .contains("url=https%3A%2F%2Fhome-mac.tail123.ts.net&")
+    );
     assert!(outcome.pairing_uri.contains("profile=personal"));
     assert!(outcome.pairing_uri.contains("agent=antigravity"));
     assert!(outcome.pairing_uri.contains("tracker=notion"));
@@ -723,4 +727,35 @@ fn setup_wizard_tailscale_magicdns_uses_https_and_loopback_enterprise_safe() {
         "expected HTTPS MagicDNS URL in pairing URI: {}",
         outcome.pairing_uri
     );
+}
+
+#[test]
+fn setup_wizard_tailscale_rejects_plain_http_url_before_writing_secrets() {
+    let output = TempDir::new().expect("create output tempdir");
+    let workspace = TempDir::new().expect("create workspace tempdir");
+
+    for (bind_addr, public_host) in [
+        ("100.64.0.7:8765", None),
+        ("127.0.0.1:8765", Some("100.64.0.7".to_string())),
+    ] {
+        let answers = SetupAnswers {
+            profile: SecurityProfile::EnterpriseSafe,
+            agent_provider: "copilot".to_string(),
+            tracker_provider: "none".to_string(),
+            workspaces: vec![workspace.path().to_path_buf()],
+            bind_addr: bind_addr.to_string(),
+            network_mode: "tailscale".to_string(),
+            public_host,
+            ntfy_topic: None,
+            whisper_model_path: None,
+        };
+        let err = write_setup_bundle(output.path(), &answers)
+            .expect_err("plain HTTP tailscale URL must be rejected");
+        assert!(
+            err.to_string().contains("insecure broker URL 'http://"),
+            "unexpected error: {err}"
+        );
+    }
+    assert!(!output.path().join(".env").exists());
+    assert!(!output.path().join("aipa.toml").exists());
 }
