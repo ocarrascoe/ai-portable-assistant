@@ -46,6 +46,6 @@ This roadmap tracks current platform/agent support and upcoming milestones for *
 - Support **Gemini Helium** (`MODEL_PLACEHOLDER_M556`) alongside Hydrogen, Neon, Carbon, Orchestrator, and Claude 5.5 in broker and mobile selectors.
 - Add a repeatable local `evals/` suite (pass@1, token usage, tool-call count) to compare Helium vs Hydrogen and lean vs full skill sets.
 
-### AIPA-08 — Companion Fork Alignment (`koma-core`) (`in_progress`)
-- Stabilize `ai-portable-assistant` as the clean, generic, enterprise-safe base (`dev.aipa.assistant`).
-- Keep personal companion customizations cleanly layered in `koma-core` (`com.komabot.assistant`) with feature parity (models, security, performance).
+### AIPA-08 — Private Companion Fork Alignment (`in_progress`)
+- Stabilize `ai-portable-assistant` as the clean, generic, enterprise-safe upstream base (`dev.aipa.assistant`).
+- Keep personal or company-specific customizations layered cleanly in downstream private forks with feature parity (models, security, performance).
