@@ -30,3 +30,22 @@ This roadmap tracks current platform/agent support and upcoming milestones for *
 
 ### AIPA-04 — Community Modular Extensions (`planned`)
 - Reference templates for read-only CI/CD monitors, Linear tracker integration (`personal` / opted-in profiles), and Grafana/Prometheus alert forwarding.
+
+### AIPA-05 — Corporate Zero-Trust Security Hardening (`in_progress`)
+- Support **GitHub Copilot** and **Antigravity** side by side with strict per-agent `allowed_workspaces` isolation.
+- Enforce default-deny Seatbelt read policy on macOS, fail-closed execution when no OS sandbox is available, and application-scoped VS Code settings.
+- Require hardware/biometric-gated Ed25519 approval proofs with one-time pairing codes and immutable device keys before executing remote actions.
+- Complete IT security review checklist (network topology, TLS pinning, remote command policy) prior to corporate workstation rollout.
+
+### AIPA-06 — End-to-End Performance Optimization (`planned`)
+- **Rust broker (`apps/broker-rs`)**: profile watcher polling, pool HTTP clients, optimize incremental transcript paging, and reduce SSE event churn.
+- **React Native (`apps/mobile`)**: reduce re-renders in session/galaxy views, virtualize long message/session lists, trim bundle weight, and speed up hydration.
+- **Native Apple targets (`AipaWatch`, `WatchBridge`)**: shrink WatchConnectivity payloads, tighten background refresh, and keep automated 7-day re-signing reliable.
+
+### AIPA-07 — Antigravity Helium Support & Token Eval Harness (`in_progress`)
+- Support **Gemini Helium** (`MODEL_PLACEHOLDER_M556`) alongside Hydrogen, Neon, Carbon, Orchestrator, and Claude 5.5 in broker and mobile selectors.
+- Add a repeatable local `evals/` suite (pass@1, token usage, tool-call count) to compare Helium vs Hydrogen and lean vs full skill sets.
+
+### AIPA-08 — Companion Fork Alignment (`koma-core`) (`in_progress`)
+- Stabilize `ai-portable-assistant` as the clean, generic, enterprise-safe base (`dev.aipa.assistant`).
+- Keep personal companion customizations cleanly layered in `koma-core` (`com.komabot.assistant`) with feature parity (models, security, performance).

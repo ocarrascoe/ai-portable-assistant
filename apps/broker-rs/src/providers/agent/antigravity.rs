@@ -927,12 +927,13 @@ fn parse_antigravity_quota(data: &Value) -> QuotaResponse {
         .unwrap_or(&[]);
 
     let families = [
+        ("helium", "gemini-helium", "Helium", "Predilecto", true),
         (
             "hydrogen",
             "gemini-4-hydrogen",
             "Hydrogen 4",
-            "Predilecto",
-            true,
+            "Velocidad",
+            false,
         ),
         ("neon", "gemini-4-neon", "Neon 4", "Razonamiento", false),
         (
@@ -976,7 +977,9 @@ fn parse_antigravity_quota(data: &Value) -> QuotaResponse {
         if lbl.contains("gpt-oss") || mid.contains("gpt-oss") || mid.contains("disabled") {
             continue;
         }
-        let key = if lbl.contains("hydrogen") || mid.contains("hydrogen") {
+        let key = if lbl.contains("helium") || mid.contains("helium") {
+            Some("helium")
+        } else if lbl.contains("hydrogen") || mid.contains("hydrogen") {
             Some("hydrogen")
         } else if lbl.contains("neon") || mid.contains("neon") {
             Some("neon")
@@ -1716,6 +1719,7 @@ fn build_interaction_payload(
 
 fn model_tier_to_placeholder(tier: &str) -> &'static str {
     match tier.trim().to_ascii_lowercase().as_str() {
+        "helium" => "MODEL_PLACEHOLDER_M556",
         "neon" | "pro" => "MODEL_PLACEHOLDER_M532",
         "carbon" => "MODEL_PLACEHOLDER_M427",
         "orchestrator" => "MODEL_PLACEHOLDER_M537",
