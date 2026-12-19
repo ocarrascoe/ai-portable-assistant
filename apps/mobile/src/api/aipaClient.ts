@@ -3,7 +3,13 @@ import { z } from 'zod';
 export const SecurityProfileSchema = z.enum(['enterprise_safe', 'personal']);
 export type SecurityProfile = z.infer<typeof SecurityProfileSchema>;
 
-export const AgentProviderSchema = z.enum(['copilot', 'antigravity']);
+export const AgentProviderSchema = z.enum([
+  'copilot',
+  'antigravity',
+  'claude',
+  'codex',
+  'custom',
+]);
 export type AgentProvider = z.infer<typeof AgentProviderSchema>;
 
 export const TrackerProviderSchema = z.enum(['jira', 'notion', 'local_markdown', 'none']);

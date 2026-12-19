@@ -1,5 +1,6 @@
 pub mod antigravity;
 pub mod antigravity_discovery;
+pub mod cli_agent;
 pub mod copilot;
 pub mod router;
 

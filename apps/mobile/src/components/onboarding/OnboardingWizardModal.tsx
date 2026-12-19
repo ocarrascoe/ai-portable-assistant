@@ -35,6 +35,7 @@ import {
   CREATE_ANCHOR_SENTINEL,
   OnboardingStepAnchorAndNext,
 } from './OnboardingStepAnchorAndNext';
+import { AGENT_PROVIDER_OPTIONS, getAgentProviderOption } from './providerCatalog';
 
 interface OnboardingWizardModalProps {
   visible: boolean;
@@ -426,22 +427,18 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
                 Selecciona el proveedor configurado en tu broker Rust.
               </Text>
 
-              <OptionCard
-                theme={theme}
-                selected={agentProvider === 'copilot'}
-                title="GitHub Copilot"
-                description="Puente oficial via AIPA Copilot Bridge en VS Code."
-                onPress={() => setAgentProvider('copilot')}
-              />
-              <OptionCard
-                theme={theme}
-                selected={agentProvider === 'antigravity'}
-                title="Antigravity"
-                description="Sesiones locales del daemon Antigravity."
-                onPress={() => setAgentProvider('antigravity')}
-              />
+              {AGENT_PROVIDER_OPTIONS.map((option) => (
+                <OptionCard
+                  key={option.id}
+                  theme={theme}
+                  selected={agentProvider === option.id}
+                  title={option.title}
+                  description={option.description}
+                  onPress={() => setAgentProvider(option.id)}
+                />
+              ))}
               <Text style={[styles.stepHint, { color: theme.colors.textMuted }]}>
-                Nota: actualmente estan soportados GitHub Copilot y Antigravity. OpenAI Codex CLI y Claude Code figuran en el roadmap.
+                {getAgentProviderOption(agentProvider).setupHint}
               </Text>
             </View>
           ) : null}

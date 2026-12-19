@@ -31,6 +31,7 @@ use crate::config::{BrokerConfig, SecurityProfile};
 use crate::extensions::{ExtensionModule, default_extensions, permitted_extensions};
 use crate::notification_history::NotificationCenterStore;
 use crate::providers::agent::antigravity::AntigravityProvider;
+use crate::providers::agent::cli_agent::CliAgentProvider;
 use crate::providers::agent::copilot::GitHubCopilotProvider;
 use crate::providers::agent::router::AgentRouter;
 use crate::providers::agent::{AgentProvider, AgentStatus};
@@ -74,6 +75,9 @@ impl AppState {
                 let scoped = config.scoped_to_agent(id);
                 match id {
                     "antigravity" => Arc::new(AntigravityProvider::from_config(&scoped)),
+                    "claude" => Arc::new(CliAgentProvider::claude_from_config(&scoped)),
+                    "codex" => Arc::new(CliAgentProvider::codex_from_config(&scoped)),
+                    "custom" => Arc::new(CliAgentProvider::custom_from_config(&scoped)),
                     _ => Arc::new(GitHubCopilotProvider::from_config(&scoped)),
                 }
             })

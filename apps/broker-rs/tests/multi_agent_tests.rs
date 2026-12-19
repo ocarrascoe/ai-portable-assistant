@@ -314,6 +314,9 @@ fn config_rejects_unknown_agents_and_env_enables_extra_agents() {
     assert!(config.validate_agents().is_ok());
 
     config.enabled_agents.push("claude".to_string());
+    assert!(config.validate_agents().is_ok());
+
+    config.enabled_agents.push("unknown-agent".to_string());
     assert!(config.validate_agents().is_err());
 }
 

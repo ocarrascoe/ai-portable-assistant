@@ -8,14 +8,17 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// Coding agents the broker can route sessions to.
-pub const KNOWN_AGENTS: [&str; 2] = ["copilot", "antigravity"];
+pub const KNOWN_AGENTS: [&str; 5] = ["copilot", "antigravity", "claude", "codex", "custom"];
 
-/// Normalize agent aliases (`github-copilot` -> `copilot`); returns `None` for unknown agents.
+/// Normalize agent aliases (`github-copilot` -> `copilot`, `claude-code` -> `claude`, etc.).
 #[must_use]
 pub fn normalize_agent_id(raw: &str) -> Option<&'static str> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "copilot" | "github-copilot" => Some("copilot"),
         "antigravity" => Some("antigravity"),
+        "claude" | "claude-code" | "claude_code" => Some("claude"),
+        "codex" | "openai-codex" | "openai_codex" => Some("codex"),
+        "custom" | "other" => Some("custom"),
         _ => None,
     }
 }
@@ -69,6 +72,12 @@ pub struct BrokerConfig {
     pub antigravity_daemon_dir: Option<PathBuf>,
     pub antigravity_ls_addr: Option<String>,
     pub antigravity_csrf_token: Option<String>,
+    #[serde(default)]
+    pub claude_bin: Option<PathBuf>,
+    #[serde(default)]
+    pub codex_bin: Option<PathBuf>,
+    #[serde(default)]
+    pub custom_agent_bin: Option<PathBuf>,
     pub jira_base_url: String,
     pub jira_email: String,
     pub jira_api_token: String,
@@ -110,6 +119,9 @@ impl Default for BrokerConfig {
             antigravity_daemon_dir: None,
             antigravity_ls_addr: None,
             antigravity_csrf_token: None,
+            claude_bin: None,
+            codex_bin: None,
+            custom_agent_bin: None,
             jira_base_url: String::new(),
             jira_email: String::new(),
             jira_api_token: String::new(),
@@ -288,6 +300,13 @@ impl BrokerConfig {
             &get_var,
             "AIPA_ANTIGRAVITY_CSRF_TOKEN",
             &mut self.antigravity_csrf_token,
+        );
+        apply_opt_path_lookup(&get_var, "AIPA_CLAUDE_BIN", &mut self.claude_bin);
+        apply_opt_path_lookup(&get_var, "AIPA_CODEX_BIN", &mut self.codex_bin);
+        apply_opt_path_lookup(
+            &get_var,
+            "AIPA_CUSTOM_AGENT_BIN",
+            &mut self.custom_agent_bin,
         );
         apply_opt_string_lookup(&get_var, "AIPA_NTFY_BASE_URL", &mut self.ntfy_base_url);
         apply_opt_string_lookup(&get_var, "AIPA_NTFY_TOPIC", &mut self.ntfy_topic);

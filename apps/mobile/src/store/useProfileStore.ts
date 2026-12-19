@@ -86,6 +86,9 @@ function normalizeAgentAlias(raw: string | null): AgentProvider | null {
   const cleaned = raw.trim().toLowerCase();
   if (cleaned === 'copilot' || cleaned === 'github-copilot') return 'copilot';
   if (cleaned === 'antigravity') return 'antigravity';
+  if (cleaned === 'claude' || cleaned === 'claude-code' || cleaned === 'claude_code') return 'claude';
+  if (cleaned === 'codex' || cleaned === 'openai-codex' || cleaned === 'openai_codex') return 'codex';
+  if (cleaned === 'custom' || cleaned === 'other') return 'custom';
   return null;
 }
 

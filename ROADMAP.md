@@ -8,7 +8,7 @@ This roadmap tracks current platform/agent support and upcoming milestones for *
 | :--- | :--- | :--- |
 | **Workstation Broker** | macOS, Windows, Linux (`apps/broker-rs`) | Native Rust binary, Tailscale Serve HTTPS, LAN TLS, `ntfy` Blind Push, local `whisper-cli` STT |
 | **Mobile & Wearable** | Apple **iPhone**, **iPad**, **Apple Watch** | Target devices are selectable per workstation/profile during onboarding (`--devices iphone,watch`) |
-| **Coding Agents** | **GitHub Copilot** (`vscode-aipa-bridge`), **Antigravity** | Guarded behind canonical `ALLOWED_WORKSPACES` and mobile `WAITING` approval gate |
+| **Coding Agents** | **GitHub Copilot** (`vscode-aipa-bridge`), **Antigravity**, **Claude Code** (`claude`), **OpenAI Codex** (`codex`), **Custom CLI** (`custom`) | Guarded behind canonical `ALLOWED_WORKSPACES`, per-agent `agent_workspaces`, and mobile `WAITING` approval gate |
 | **Issue Trackers** | `local_markdown` (`ROADMAP.md`), `jira`, `notion` | `notion` is blocked automatically under `enterprise_safe` |
 
 ---
@@ -20,13 +20,13 @@ This roadmap tracks current platform/agent support and upcoming milestones for *
 - Add `ntfy` / Firebase background notification actions for quick approvals from Android lock screen.
 - Add companion Wear OS quick voice capture and session status tile mirroring `AipaWatch`.
 
-### AIPA-02 — OpenAI Codex CLI Provider (`planned`)
-- Implement a dedicated `AgentProvider` adapter in `apps/broker-rs/src/providers/agent/` for OpenAI Codex CLI sessions.
-- Expose live session listing, diff/command approval forwarding through the mobile `WAITING` gate, and quota/usage reporting.
+### AIPA-02 — OpenAI Codex CLI Provider (`implemented`)
+- Added safe local `CliAgentProvider` adapter (`apps/broker-rs/src/providers/agent/cli_agent.rs`) for `codex exec` with canonical workspace confinement and zero shell invocation.
+- Configurable via `AIPA_CODEX_BIN` and selectable in mobile onboarding and multi-agent `AgentRouter`.
 
-### AIPA-03 — Claude Code Provider (`planned`)
-- Implement a dedicated `AgentProvider` adapter in `apps/broker-rs/src/providers/agent/` for Anthropic Claude Code CLI sessions.
-- Map tool/shell permission prompts cleanly into AIPA's mobile/Watch approval flow and redacted Blind Push alerts.
+### AIPA-03 — Claude Code Provider (`implemented`)
+- Added safe local `CliAgentProvider` adapter (`apps/broker-rs/src/providers/agent/cli_agent.rs`) for `claude -p` (plus `custom` via `AIPA_CUSTOM_AGENT_BIN`).
+- Configurable alongside `copilot`, `antigravity`, and `codex` with per-agent `agent_workspaces` isolation.
 
 ### AIPA-04 — Community Modular Extensions (`planned`)
 - Reference templates for read-only CI/CD monitors, Linear tracker integration (`personal` / opted-in profiles), and Grafana/Prometheus alert forwarding.
@@ -35,7 +35,7 @@ This roadmap tracks current platform/agent support and upcoming milestones for *
 - Support **GitHub Copilot** and **Antigravity** side by side with strict per-agent `allowed_workspaces` isolation.
 - Enforce default-deny Seatbelt read policy on macOS, fail-closed execution when no OS sandbox is available, and application-scoped VS Code settings.
 - Require hardware/biometric-gated Ed25519 approval proofs with one-time pairing codes and immutable device keys before executing remote actions.
-- Complete IT security review checklist (network topology, TLS pinning, remote command policy) prior to corporate workstation rollout.
+- Completed IT security review checklist in [docs/IT_SECURITY_CHECKLIST.md](./docs/IT_SECURITY_CHECKLIST.md) (network topology, TLS, Ed25519 approval proofs, remote command policy) ready for corporate sign-off.
 
 ### AIPA-06 — End-to-End Performance Optimization (`planned`)
 - **Rust broker (`apps/broker-rs`)**: profile watcher polling, pool HTTP clients, optimize incremental transcript paging, and reduce SSE event churn.
