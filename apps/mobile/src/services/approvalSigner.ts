@@ -154,59 +154,97 @@ export function verifyApprovalProof(
   }
 }
 
-let cachedPublicIdentity: DeviceApprovalPublicIdentity | null = null;
+const cachedPublicIdentities = new Map<string, DeviceApprovalPublicIdentity>();
 
-function createDeviceId(): string {
-  const randomBytes = ed.utils.randomSecretKey().slice(0, 8);
-  const hex = Array.from(randomBytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  return `aipa-mobile-${hex}`;
+export function approvalIdentityStorageKeys(profileId?: string | null): {
+  scope: string;
+  metaKey: string;
+  privKey: string;
+} {
+  const cleaned = (profileId ?? 'default')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 48);
+  const scope = cleaned || 'default';
+  return {
+    scope,
+    metaKey: `${IDENTITY_META_KEY}_${scope}`,
+    privKey: `${IDENTITY_PRIV_KEY}_${scope}`,
+  };
 }
 
-export async function getOrCreateDeviceApprovalIdentity(): Promise<DeviceApprovalPublicIdentity> {
-  if (cachedPublicIdentity) {
-    return cachedPublicIdentity;
+function createDeviceId(scope: string): string {
+  const randomBytes = ed.utils.randomSecretKey().slice(0, 8);
+  const hex = Array.from(randomBytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `aipa-${scope.slice(0, 12)}-${hex}`;
+}
+
+export async function clearProfileApprovalIdentity(profileId?: string | null): Promise<void> {
+  const { scope, metaKey, privKey } = approvalIdentityStorageKeys(profileId);
+  cachedPublicIdentities.delete(scope);
+  try {
+    const SecureStore = await import('expo-secure-store');
+    await SecureStore.deleteItemAsync(metaKey);
+    await SecureStore.deleteItemAsync(privKey);
+  } catch {
+    // Ignore deletion errors in non-native environments.
+  }
+}
+
+export async function getOrCreateDeviceApprovalIdentity(
+  profileId?: string | null,
+): Promise<DeviceApprovalPublicIdentity> {
+  const { scope, metaKey, privKey } = approvalIdentityStorageKeys(profileId);
+  const cached = cachedPublicIdentities.get(scope);
+  if (cached) {
+    return cached;
   }
   try {
     const SecureStore = await import('expo-secure-store');
-    const rawMeta = await SecureStore.getItemAsync(IDENTITY_META_KEY);
+    const rawMeta = await SecureStore.getItemAsync(metaKey);
     if (rawMeta) {
       const parsed = JSON.parse(rawMeta) as Partial<DeviceApprovalPublicIdentity>;
       if (parsed.deviceId && parsed.publicKeyB64) {
-        cachedPublicIdentity = {
+        const identity = {
           deviceId: parsed.deviceId,
           publicKeyB64: parsed.publicKeyB64,
         };
-        return cachedPublicIdentity;
+        cachedPublicIdentities.set(scope, identity);
+        return identity;
       }
     }
     const keys = generateApprovalKeyPair();
     const publicIdentity: DeviceApprovalPublicIdentity = {
-      deviceId: createDeviceId(),
+      deviceId: createDeviceId(scope),
       publicKeyB64: keys.publicKeyB64,
     };
-    await SecureStore.setItemAsync(IDENTITY_PRIV_KEY, keys.privateKeyB64, {
+    await SecureStore.setItemAsync(privKey, keys.privateKeyB64, {
       keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
       requireAuthentication: true,
       authenticationPrompt: BIOMETRIC_KEYCHAIN_PROMPT,
     });
-    await SecureStore.setItemAsync(IDENTITY_META_KEY, JSON.stringify(publicIdentity), {
+    await SecureStore.setItemAsync(metaKey, JSON.stringify(publicIdentity), {
       keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
     });
-    cachedPublicIdentity = publicIdentity;
+    cachedPublicIdentities.set(scope, publicIdentity);
     return publicIdentity;
   } catch {
     const keys = generateApprovalKeyPair();
-    cachedPublicIdentity = {
-      deviceId: createDeviceId(),
+    const fallback: DeviceApprovalPublicIdentity = {
+      deviceId: createDeviceId(scope),
       publicKeyB64: keys.publicKeyB64,
     };
-    return cachedPublicIdentity;
+    cachedPublicIdentities.set(scope, fallback);
+    return fallback;
   }
 }
 
 export async function signPendingInteraction(
   sessionId: string,
   interaction: ApprovalChallengeInput,
+  profileId?: string | null,
 ): Promise<ApprovalProof | null> {
   if (
     !interaction.approval_nonce ||
@@ -215,11 +253,12 @@ export async function signPendingInteraction(
   ) {
     return null;
   }
-  const publicIdentity = await getOrCreateDeviceApprovalIdentity();
+  const { privKey } = approvalIdentityStorageKeys(profileId);
+  const publicIdentity = await getOrCreateDeviceApprovalIdentity(profileId);
   const SecureStore = await import('expo-secure-store');
-  // Read the Ed25519 private key directly from OS Keychain with hardware/biometric auth
-  // on every approval signature and never cache it in JS memory.
-  const privateKeyB64 = await SecureStore.getItemAsync(IDENTITY_PRIV_KEY, {
+  // Read the profile-scoped Ed25519 private key directly from OS Keychain with
+  // hardware/biometric auth on every approval signature and never cache it in JS memory.
+  const privateKeyB64 = await SecureStore.getItemAsync(privKey, {
     requireAuthentication: true,
     authenticationPrompt: BIOMETRIC_KEYCHAIN_PROMPT,
   });

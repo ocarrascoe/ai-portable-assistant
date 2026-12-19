@@ -179,8 +179,13 @@ const AipaMainScreen: React.FC = () => {
     previousStatusesRef.current.clear();
     setCapabilities(null);
     setSessions([]);
+    setWorkspaces([]);
     setSelectedSessionId(null);
     setTranscript([]);
+    setTranscriptDraft('');
+    setSessionModels({});
+    setUnreadCompletions([]);
+    setUnreadNotificationsCount(0);
     setTrackerProvider('none');
     setTrackerItems([]);
     setErrorBanner(null);
@@ -900,7 +905,7 @@ const AipaMainScreen: React.FC = () => {
           if (!selectedSession) return;
           await withBusyAction(async () => {
             const approvalProof = approved
-              ? await signPendingInteraction(selectedSession.id, interaction)
+              ? await signPendingInteraction(selectedSession.id, interaction, activeProfile?.id)
               : null;
             await client?.respondInteraction(selectedSession.id, {
               interaction_id: interaction.id,
@@ -980,7 +985,7 @@ const AipaMainScreen: React.FC = () => {
             }
             const approvalProof =
               approved && matched
-                ? await signPendingInteraction(sid, matched.interaction)
+                ? await signPendingInteraction(sid, matched.interaction, activeProfile?.id)
                 : null;
             await client?.respondInteraction(sid, {
               interaction_id: iid,

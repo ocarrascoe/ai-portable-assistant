@@ -535,5 +535,11 @@ describe('routine Watch sync payload preservation', () => {
         proof!,
       ),
     ).toBe(false);
+
+    const { approvalIdentityStorageKeys } = await import('../src/services/approvalSigner');
+    const personalKeys = approvalIdentityStorageKeys('personal-mac');
+    const workKeys = approvalIdentityStorageKeys('work-mac');
+    expect(personalKeys.privKey).not.toBe(workKeys.privKey);
+    expect(personalKeys.metaKey).not.toBe(workKeys.metaKey);
   });
 });

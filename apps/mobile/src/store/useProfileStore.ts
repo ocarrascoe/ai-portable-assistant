@@ -198,7 +198,8 @@ export async function defaultBrokerVerifier(
   candidate: CandidateProfileInput,
 ): Promise<Pick<CapabilitiesResponse, 'profile' | 'agent_provider' | 'tracker_provider'>> {
   const { getOrCreateDeviceApprovalIdentity } = await import('../services/approvalSigner');
-  const identity = await getOrCreateDeviceApprovalIdentity();
+  const scopeId = candidate.id?.trim() || makeProfileId(candidate.label, candidate.brokerUrl.trim().replace(/\/+$/, ''));
+  const identity = await getOrCreateDeviceApprovalIdentity(scopeId);
   const client = createAipaClient(candidate.brokerUrl, candidate.token, identity.deviceId);
   await client.checkHealth();
   const pairRes = await client.pairDevice(
