@@ -259,8 +259,15 @@ impl AgentProvider for GitHubCopilotProvider {
         }
 
         let guard = self.sessions.read().await;
-        let mut sessions: Vec<AgentSession> =
-            guard.values().map(|item| item.session.clone()).collect();
+        let mut sessions: Vec<AgentSession> = guard
+            .values()
+            .filter(|item| {
+                self.allowed_workspaces.is_empty()
+                    || resolve_safe_workspace(&self.allowed_workspaces, &item.session.workspace)
+                        .is_ok()
+            })
+            .map(|item| item.session.clone())
+            .collect();
         sessions.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
         Ok(sessions)
     }

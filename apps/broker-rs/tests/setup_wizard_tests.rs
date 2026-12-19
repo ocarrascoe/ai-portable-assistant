@@ -1,7 +1,9 @@
 use std::fs;
+use std::io::Write;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use axum::body::Body;
@@ -97,6 +99,60 @@ fn write_setup_bundle_enterprise_safe_copilot_jira_succeeds_with_0600_env() {
     assert!(outcome.pairing_uri.contains("profile=enterprise_safe"));
     assert!(outcome.pairing_uri.contains("agent=copilot"));
     assert!(outcome.pairing_uri.contains("tracker=jira"));
+}
+
+#[test]
+fn interactive_multi_agent_setup_prompts_for_each_workspace() {
+    let output = TempDir::new().unwrap();
+    let work = TempDir::new().unwrap();
+    let personal = TempDir::new().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_aipa-broker"))
+        .args([
+            "setup",
+            "--profile",
+            "enterprise_safe",
+            "--agent",
+            "copilot,antigravity",
+            "--tracker",
+            "none",
+            "--network-mode",
+            "loopback",
+            "--bind-addr",
+            "127.0.0.1:8765",
+            "--output-dir",
+        ])
+        .arg(output.path())
+        .arg("--workspace")
+        .arg(work.path())
+        .arg("--workspace")
+        .arg(personal.path())
+        .env("HOME", output.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(
+        child.stdin.take().unwrap(),
+        "{}\n{}\n\n",
+        work.path().display(),
+        personal.path().display()
+    )
+    .unwrap();
+    let result = child.wait_with_output().unwrap();
+    assert!(result.status.success());
+    let stdout = String::from_utf8(result.stdout).unwrap();
+    assert!(stdout.contains("Allowed workspaces for copilot"));
+    assert!(stdout.contains("Allowed workspaces for antigravity"));
+    let config = BrokerConfig::from_toml_file(&output.path().join("aipa.toml")).unwrap();
+    assert!(config.validate_agents().is_ok());
+    assert_eq!(
+        config.agent_workspace_allowlist("copilot").unwrap(),
+        &[work.path().canonicalize().unwrap()]
+    );
+    assert_eq!(
+        config.agent_workspace_allowlist("antigravity").unwrap(),
+        &[personal.path().canonicalize().unwrap()]
+    );
 }
 
 #[test]

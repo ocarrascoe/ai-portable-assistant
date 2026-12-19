@@ -55,16 +55,38 @@ impl AgentRouter {
 
     async fn owner_of(&self, session_id: &str) -> Result<usize, AgentError> {
         if let Some(idx) = self.cached_owner(session_id) {
-            return Ok(idx);
+            if self.providers[idx]
+                .list_sessions()
+                .await?
+                .iter()
+                .any(|session| session.id == session_id)
+            {
+                return Ok(idx);
+            }
+            if let Ok(mut owners) = self.owners.write() {
+                owners.remove(session_id);
+            }
+            return Err(AgentError::SessionNotFound(session_id.to_string()));
         }
+        let mut first_err = None;
+        let mut any_ok = false;
         for (idx, provider) in self.providers.iter().enumerate() {
-            if let Ok(sessions) = provider.list_sessions().await {
-                let found = sessions.iter().any(|s| s.id == session_id);
-                self.remember(idx, sessions.into_iter().map(|s| s.id));
-                if found {
-                    return Ok(idx);
+            match provider.list_sessions().await {
+                Ok(sessions) => {
+                    any_ok = true;
+                    let found = sessions.iter().any(|s| s.id == session_id);
+                    self.remember(idx, sessions.into_iter().map(|s| s.id));
+                    if found {
+                        return Ok(idx);
+                    }
+                }
+                Err(err) => {
+                    first_err.get_or_insert(err);
                 }
             }
+        }
+        if !any_ok && let Some(err) = first_err {
+            return Err(err);
         }
         Err(AgentError::SessionNotFound(session_id.to_string()))
     }

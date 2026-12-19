@@ -52,8 +52,8 @@ pub struct BrokerConfig {
     /// personal Antigravity install on the same workstation. Users pick one per chat.
     #[serde(default)]
     pub enabled_agents: Vec<String>,
-    /// Optional per-agent workspace allowlists (each must sit inside `allowed_workspaces`).
-    /// Use it to keep a personal agent away from company repositories.
+    /// Per-agent workspace allowlists (each must sit inside `allowed_workspaces`).
+    /// Required for each agent when multiple agents are enabled under `enterprise_safe`.
     #[serde(default)]
     pub agent_workspaces: BTreeMap<String, Vec<PathBuf>>,
     pub tracker_provider: String,
@@ -142,6 +142,8 @@ pub enum ConfigError {
     InvalidProfile(String),
     #[error("unknown coding agent '{0}' (expected copilot or antigravity)")]
     InvalidAgent(String),
+    #[error("invalid agent workspace configuration: {0}")]
+    InvalidAgentWorkspace(String),
     #[error("transport security error: {0}")]
     InvalidTransportSecurity(String),
 }
@@ -371,7 +373,12 @@ impl BrokerConfig {
     #[must_use]
     pub fn agent_workspace_allowlist(&self, agent: &str) -> Option<&[PathBuf]> {
         normalize_agent_id(agent)
-            .and_then(|id| self.agent_workspaces.get(id))
+            .and_then(|id| {
+                self.agent_workspaces
+                    .iter()
+                    .find(|(name, _)| normalize_agent_id(name) == Some(id))
+                    .map(|(_, roots)| roots)
+            })
             .filter(|roots| !roots.is_empty())
             .map(Vec::as_slice)
     }
@@ -387,14 +394,55 @@ impl BrokerConfig {
                 return Err(ConfigError::InvalidAgent(name.trim().to_string()));
             }
         }
+        let mut canonical_roots: Vec<(&str, PathBuf)> = Vec::new();
+        let mut configured_agents = Vec::new();
         for (agent, roots) in &self.agent_workspaces {
+            let id = normalize_agent_id(agent).expect("agent names were validated above");
+            if configured_agents.contains(&id) {
+                return Err(ConfigError::InvalidAgentWorkspace(format!(
+                    "multiple workspace lists configured for agent '{id}'"
+                )));
+            }
+            configured_agents.push(id);
             for root in roots {
-                if crate::security::resolve_safe_workspace(&self.allowed_workspaces, root).is_err()
+                let canonical = fs::canonicalize(root).map_err(|err| {
+                    ConfigError::InvalidAgentWorkspace(format!(
+                        "{agent}: cannot resolve workspace '{}': {err}",
+                        root.display()
+                    ))
+                })?;
+                if !canonical.is_dir()
+                    || crate::security::resolve_safe_workspace(&self.allowed_workspaces, &canonical)
+                        .is_err()
                 {
-                    return Err(ConfigError::InvalidAgent(format!(
-                        "{agent}: workspace '{}' is not inside allowed_workspaces",
+                    return Err(ConfigError::InvalidAgentWorkspace(format!(
+                        "{agent}: workspace '{}' is not a directory inside allowed_workspaces",
                         root.display()
                     )));
+                }
+                if self.is_agent_enabled(id) {
+                    canonical_roots.push((id, canonical));
+                }
+            }
+        }
+        let enabled = self.enabled_agent_ids();
+        if self.profile.is_enterprise_safe() && enabled.len() > 1 {
+            for agent in enabled {
+                if self.agent_workspace_allowlist(agent).is_none() {
+                    return Err(ConfigError::InvalidAgentWorkspace(format!(
+                        "{agent}: enterprise_safe with multiple agents requires a non-empty workspace list for every agent"
+                    )));
+                }
+            }
+            for (index, (agent, root)) in canonical_roots.iter().enumerate() {
+                for (other_agent, other_root) in &canonical_roots[index + 1..] {
+                    if agent != other_agent
+                        && (root.starts_with(other_root) || other_root.starts_with(root))
+                    {
+                        return Err(ConfigError::InvalidAgentWorkspace(format!(
+                            "workspace roots for '{agent}' and '{other_agent}' overlap"
+                        )));
+                    }
                 }
             }
         }

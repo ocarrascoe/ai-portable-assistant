@@ -51,7 +51,7 @@ pub struct SetupAnswers {
     pub ntfy_topic: Option<String>,
     #[serde(default)]
     pub whisper_model_path: Option<PathBuf>,
-    /// Optional per-agent workspace allowlists, e.g. keep personal Antigravity on personal repos.
+    /// Per-agent workspace allowlists, e.g. keep personal Antigravity on personal repos.
     #[serde(default)]
     pub agent_workspaces: BTreeMap<String, Vec<PathBuf>>,
 }
@@ -194,6 +194,17 @@ pub fn write_setup_bundle(
     let workspaces = validate_workspaces(&answers.workspaces)?;
     let agent_workspaces =
         validate_agent_workspaces(&answers.agent_workspaces, &agents, &workspaces)?;
+
+    BrokerConfig {
+        profile: answers.profile,
+        agent_provider: agent_provider.clone(),
+        enabled_agents: agents.iter().map(ToString::to_string).collect(),
+        agent_workspaces: agent_workspaces.clone(),
+        allowed_workspaces: workspaces.clone(),
+        ..BrokerConfig::default()
+    }
+    .validate_agents()
+    .map_err(|err| SetupError::InvalidAgentWorkspace(err.to_string()))?;
 
     fs::create_dir_all(output_dir)?;
 
@@ -921,21 +932,6 @@ pub fn run_setup_cli(args: &[String]) -> Result<(), SetupError> {
 
     let outcome = write_setup_bundle(&output_dir, &answers)?;
     print_setup_outcome(&outcome);
-    if outcome.profile.is_enterprise_safe()
-        && outcome
-            .agent_provider
-            .split(',')
-            .any(|a| a == "antigravity")
-        && outcome.agent_provider.contains(',')
-        && !answers
-            .agent_workspaces
-            .keys()
-            .any(|k| normalize_agent_id(k) == Some("antigravity"))
-    {
-        println!(
-            "  Warning:     antigravity can start chats in every allowed workspace; use --agent-workspace antigravity=<PATH> to keep a personal agent away from company repositories."
-        );
-    }
     if let Some(topic) = answers.ntfy_topic.as_deref() {
         println!("  ntfy topic:  {topic} (subscribe in the ntfy mobile app)");
     }
@@ -1159,6 +1155,31 @@ fn prompt_interactive_answers(
             .collect()
     };
 
+    let mut agent_workspaces = opts.agent_workspaces.clone();
+    let agents = normalize_agent_list(&agent_provider)?;
+    if profile.is_enterprise_safe() && agents.len() > 1 {
+        for agent in agents {
+            if !agent_workspaces
+                .keys()
+                .any(|name| normalize_agent_id(name) == Some(agent))
+            {
+                let separator = if cfg!(windows) { ";" } else { ":" };
+                let raw = prompt_line(
+                    &mut reader,
+                    &mut stdout,
+                    &format!("Allowed workspaces for {agent} ({separator}-separated; required)"),
+                    "",
+                )?;
+                agent_workspaces.insert(
+                    agent.to_string(),
+                    env::split_paths(&raw)
+                        .filter(|path| !path.as_os_str().is_empty())
+                        .collect(),
+                );
+            }
+        }
+    }
+
     let network_mode = match &opts.network_mode {
         Some(val) => val.clone(),
         None => prompt_line(
@@ -1235,7 +1256,7 @@ fn prompt_interactive_answers(
         public_host: opts.public_host.clone(),
         ntfy_topic,
         whisper_model_path,
-        agent_workspaces: opts.agent_workspaces.clone(),
+        agent_workspaces,
     })
 }
 
@@ -1317,7 +1338,7 @@ fn print_setup_usage() {
         "  --agent <AGENTS>         copilot | antigravity | copilot,antigravity (first is default)"
     );
     println!(
-        "  --agent-workspace <A=P>  Restrict agent A to workspace P (repeatable, inside --workspace)"
+        "  --agent-workspace <A=P>  Restrict agent A to workspace P (repeatable; required per agent for enterprise_safe multi-agent)"
     );
     println!("  --tracker <TRACKER>      none | jira | local_markdown | notion");
     println!("  --workspace <PATH>       Allowed workspace directory (repeatable)");

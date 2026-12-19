@@ -633,6 +633,11 @@ async fn list_artifacts_handler(
         }))
         .into_response();
     }
+    if state.config.profile.is_enterprise_safe()
+        && let Err(response) = require_antigravity_session(&state, &id).await
+    {
+        return response;
+    }
     match list_session_artifacts(&default_antigravity_brain_dir(), &id) {
         Ok(artifacts) => Json(serde_json::json!({
             "session_id": id,
@@ -657,9 +662,30 @@ async fn read_artifact_handler(
         )
             .into_response();
     }
+    if state.config.profile.is_enterprise_safe()
+        && let Err(response) = require_antigravity_session(&state, &id).await
+    {
+        return response;
+    }
     match read_session_artifact(&default_antigravity_brain_dir(), &id, &name) {
         Ok(detail) => Json(detail).into_response(),
         Err(err) => err.into_response(),
+    }
+}
+
+async fn require_antigravity_session(state: &AppState, id: &str) -> Result<(), Response> {
+    let sessions = state
+        .agent_provider
+        .list_sessions()
+        .await
+        .map_err(IntoResponse::into_response)?;
+    if sessions
+        .iter()
+        .any(|session| session.id == id && session.provider == "antigravity")
+    {
+        Ok(())
+    } else {
+        Err(AgentError::SessionNotFound(id.to_string()).into_response())
     }
 }
 

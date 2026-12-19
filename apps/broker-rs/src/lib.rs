@@ -67,7 +67,7 @@ impl fmt::Debug for AppState {
 impl AppState {
     #[must_use]
     pub fn new(config: BrokerConfig) -> Self {
-        let mut providers: Vec<Arc<dyn AgentProvider>> = config
+        let providers: Vec<Arc<dyn AgentProvider>> = config
             .enabled_agent_ids()
             .into_iter()
             .map(|id| -> Arc<dyn AgentProvider> {
@@ -78,11 +78,7 @@ impl AppState {
                 }
             })
             .collect();
-        let agent_provider: Arc<dyn AgentProvider> = if providers.len() == 1 {
-            providers.remove(0)
-        } else {
-            Arc::new(AgentRouter::new(providers))
-        };
+        let agent_provider: Arc<dyn AgentProvider> = Arc::new(AgentRouter::new(providers));
         Self::with_provider(config, agent_provider)
     }
 

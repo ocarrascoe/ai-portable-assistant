@@ -193,16 +193,51 @@ async fn router_keeps_working_when_one_agent_is_offline() {
     assert!(!statuses[1].connected && !statuses[1].default);
 }
 
+#[tokio::test]
+async fn single_agent_router_rejects_sessions_the_provider_does_not_list() {
+    let agent = FakeAgent::new("antigravity", true, &["allowed"]);
+    let router = AgentRouter::new(vec![agent.clone()]);
+    assert!(matches!(
+        router
+            .send_message("not-allowed", "secret".to_string())
+            .await,
+        Err(AgentError::SessionNotFound(_))
+    ));
+    assert!(agent.messages.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn single_agent_router_reports_an_unavailable_provider() {
+    let router = AgentRouter::new(vec![FakeAgent::new("antigravity", false, &[])]);
+    assert!(matches!(
+        router.get_transcript("session", None).await,
+        Err(AgentError::Unavailable(_))
+    ));
+}
+
+#[tokio::test]
+async fn router_rechecks_cached_session_ownership() {
+    let agent = FakeAgent::new("antigravity", true, &["allowed"]);
+    let router = AgentRouter::new(vec![agent.clone()]);
+    router.list_sessions().await.unwrap();
+    agent.sessions.lock().unwrap().clear();
+    assert!(matches!(
+        router.send_message("allowed", "secret".to_string()).await,
+        Err(AgentError::SessionNotFound(_))
+    ));
+    assert!(agent.messages.lock().unwrap().is_empty());
+}
+
 fn multi_agent_state(work: &Path, personal: &Path) -> (Arc<AppState>, Arc<FakeAgent>) {
     let antigravity = FakeAgent::new("antigravity", true, &[]);
     let config = BrokerConfig {
         profile: SecurityProfile::EnterpriseSafe,
         agent_provider: "copilot".to_string(),
         enabled_agents: vec!["copilot".to_string(), "antigravity".to_string()],
-        agent_workspaces: BTreeMap::from([(
-            "antigravity".to_string(),
-            vec![personal.to_path_buf()],
-        )]),
+        agent_workspaces: BTreeMap::from([
+            ("copilot".to_string(), vec![work.to_path_buf()]),
+            ("antigravity".to_string(), vec![personal.to_path_buf()]),
+        ]),
         allowed_workspaces: vec![work.to_path_buf(), personal.to_path_buf()],
         token_hash: hash_token(TOKEN),
         audit_log_path: work.join("audit.jsonl"),
@@ -267,6 +302,13 @@ async fn create_session_honours_selected_agent_and_its_workspace_allowlist() {
     assert_eq!(body["provider"], "copilot");
 
     let (status, _) = post_session(
+        state.clone(),
+        json!({ "workspace": personal.path(), "agent": "copilot" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, _) = post_session(
         state,
         json!({ "workspace": work.path(), "agent": "claude" }),
     )
@@ -301,6 +343,29 @@ async fn capabilities_lists_every_enabled_agent() {
     assert_eq!(agents, vec!["copilot", "antigravity"]);
 }
 
+#[tokio::test]
+async fn enterprise_artifacts_require_a_visible_antigravity_session() {
+    let work = TempDir::new().unwrap();
+    let personal = TempDir::new().unwrap();
+    let (state, _) = multi_agent_state(work.path(), personal.path());
+    for path in [
+        "/v1/agents/sessions/hidden/artifacts",
+        "/v1/agents/sessions/hidden/artifacts/notes.md",
+    ] {
+        let response = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri(path)
+                    .header("X-Aipa-Token", TOKEN)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+}
+
 #[test]
 fn config_rejects_unknown_agents_and_env_enables_extra_agents() {
     let mut config = BrokerConfig::default();
@@ -311,6 +376,8 @@ fn config_rejects_unknown_agents_and_env_enables_extra_agents() {
         })
         .unwrap();
     assert_eq!(config.enabled_agent_ids(), vec!["copilot", "antigravity"]);
+    assert!(config.validate_agents().is_err());
+    config.profile = SecurityProfile::Personal;
     assert!(config.validate_agents().is_ok());
 
     config.enabled_agents.push("claude".to_string());
@@ -334,7 +401,10 @@ fn setup_wizard_writes_multi_agent_config_and_validates_agent_workspaces() {
         public_host: None,
         ntfy_topic: None,
         whisper_model_path: None,
-        agent_workspaces: BTreeMap::from([("antigravity".to_string(), vec![agent_ws])]),
+        agent_workspaces: BTreeMap::from([
+            ("copilot".to_string(), vec![work.path().to_path_buf()]),
+            ("antigravity".to_string(), vec![agent_ws]),
+        ]),
     };
 
     assert!(write_setup_bundle(output.path(), &answers(outside.path().to_path_buf())).is_err());
@@ -350,6 +420,7 @@ fn setup_wizard_writes_multi_agent_config_and_validates_agent_workspaces() {
     let env_raw = std::fs::read_to_string(&outcome.env_path).unwrap();
     assert!(env_raw.contains("AIPA_ENABLED_AGENTS='copilot,antigravity'"));
     assert!(env_raw.contains("AIPA_AGENT_WORKSPACES_ANTIGRAVITY="));
+    assert!(env_raw.contains("AIPA_AGENT_WORKSPACES_COPILOT="));
     assert!(outcome.pairing_uri.contains("agent=copilot&"));
 }
 
@@ -362,10 +433,13 @@ fn agent_workspace_allowlist_scopes_the_provider_and_must_narrow_the_global_one(
         agent_provider: "copilot".to_string(),
         enabled_agents: vec!["antigravity".to_string()],
         allowed_workspaces: vec![work.path().to_path_buf(), personal.path().to_path_buf()],
-        agent_workspaces: BTreeMap::from([(
-            "antigravity".to_string(),
-            vec![personal.path().to_path_buf()],
-        )]),
+        agent_workspaces: BTreeMap::from([
+            ("copilot".to_string(), vec![work.path().to_path_buf()]),
+            (
+                "antigravity".to_string(),
+                vec![personal.path().to_path_buf()],
+            ),
+        ]),
         ..BrokerConfig::default()
     };
     assert!(config.validate_agents().is_ok());
@@ -377,7 +451,7 @@ fn agent_workspace_allowlist_scopes_the_provider_and_must_narrow_the_global_one(
     );
     assert_eq!(
         config.scoped_to_agent("copilot").allowed_workspaces,
-        config.allowed_workspaces
+        vec![work.path().to_path_buf()]
     );
 
     config.agent_workspaces.insert(
@@ -385,4 +459,87 @@ fn agent_workspace_allowlist_scopes_the_provider_and_must_narrow_the_global_one(
         vec![outside.path().to_path_buf()],
     );
     assert!(config.validate_agents().is_err());
+}
+
+#[test]
+fn enterprise_multi_agent_config_requires_disjoint_explicit_roots() {
+    let root = TempDir::new().unwrap();
+    let work = root.path().join("work");
+    let nested = work.join("nested");
+    let personal = root.path().join("personal");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::create_dir(&personal).unwrap();
+    let mut config = BrokerConfig {
+        enabled_agents: vec!["antigravity".to_string()],
+        allowed_workspaces: vec![root.path().to_path_buf()],
+        agent_workspaces: BTreeMap::from([
+            ("github-copilot".to_string(), vec![work.clone()]),
+            ("antigravity".to_string(), vec![personal.clone()]),
+        ]),
+        ..BrokerConfig::default()
+    };
+    assert!(config.validate_agents().is_ok());
+    assert_eq!(
+        config.agent_workspace_allowlist("copilot").unwrap(),
+        std::slice::from_ref(&work)
+    );
+
+    config.agent_workspaces.insert("antigravity".into(), vec![]);
+    assert!(config.validate_agents().is_err());
+    config.agent_workspaces.remove("antigravity");
+    assert!(config.validate_agents().is_err());
+    config
+        .agent_workspaces
+        .insert("antigravity".into(), vec![nested]);
+    assert!(config.validate_agents().is_err());
+    config
+        .agent_workspaces
+        .insert("antigravity".into(), vec![work.clone()]);
+    assert!(config.validate_agents().is_err());
+    config
+        .agent_workspaces
+        .insert("antigravity".into(), vec![personal]);
+    config.agent_workspaces.insert("copilot".into(), vec![work]);
+    assert!(config.validate_agents().is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn enterprise_multi_agent_rejects_symlinked_overlapping_roots() {
+    let root = TempDir::new().unwrap();
+    let work = root.path().join("work");
+    let link = root.path().join("personal");
+    std::fs::create_dir(&work).unwrap();
+    std::os::unix::fs::symlink(&work, &link).unwrap();
+    let config = BrokerConfig {
+        enabled_agents: vec!["antigravity".to_string()],
+        allowed_workspaces: vec![root.path().to_path_buf()],
+        agent_workspaces: BTreeMap::from([
+            ("copilot".to_string(), vec![work]),
+            ("antigravity".to_string(), vec![link]),
+        ]),
+        ..BrokerConfig::default()
+    };
+    assert!(config.validate_agents().is_err());
+}
+
+#[test]
+fn setup_rejects_missing_agent_roots_before_writing_files() {
+    let output = TempDir::new().unwrap();
+    let workspace = TempDir::new().unwrap();
+    let answers = SetupAnswers {
+        profile: SecurityProfile::EnterpriseSafe,
+        agent_provider: "copilot,antigravity".to_string(),
+        tracker_provider: "none".to_string(),
+        workspaces: vec![workspace.path().to_path_buf()],
+        bind_addr: "127.0.0.1:8765".to_string(),
+        network_mode: "loopback".to_string(),
+        public_host: None,
+        ntfy_topic: None,
+        whisper_model_path: None,
+        agent_workspaces: BTreeMap::new(),
+    };
+    assert!(write_setup_bundle(output.path(), &answers).is_err());
+    assert!(!output.path().join(".env").exists());
+    assert!(!output.path().join("aipa.toml").exists());
 }

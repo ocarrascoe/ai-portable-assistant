@@ -128,6 +128,87 @@ async fn spawn_mock_ls(csrf: &str) -> (u16, String, Arc<MockLsState>) {
     (addr.port(), format!("http://{addr}"), state)
 }
 
+#[tokio::test]
+async fn broker_rejects_direct_access_to_an_existing_outside_session() {
+    let daemon_dir = TempDir::new().unwrap();
+    let allowed = TempDir::new().unwrap();
+    let outside = TempDir::new().unwrap();
+    let (port, _, ls_state) = spawn_mock_ls("csrf-secret").await;
+    fs::write(
+        daemon_dir.path().join("hub_test.json"),
+        json!({ "httpPort": port, "csrfToken": "csrf-secret" }).to_string(),
+    )
+    .unwrap();
+    *ls_state.trajectories.lock().unwrap() = json!({
+        "trajectorySummaries": {
+            "hidden": {
+                "status": "CASCADE_RUN_STATUS_IDLE",
+                "workspaces": [{ "workspaceFolderAbsoluteUri": format!("file://{}", outside.path().display()) }]
+            },
+            "allowed": {
+                "status": "CASCADE_RUN_STATUS_IDLE",
+                "workspaces": [{ "workspaceFolderAbsoluteUri": format!("file://{}", allowed.path().display()) }]
+            }
+        }
+    });
+    let config = BrokerConfig {
+        agent_provider: "antigravity".to_string(),
+        allowed_workspaces: vec![allowed.path().to_path_buf()],
+        antigravity_daemon_dir: Some(daemon_dir.path().to_path_buf()),
+        token_hash: hash_token("test-token"),
+        audit_log_path: daemon_dir.path().join("audit.jsonl"),
+        ..BrokerConfig::default()
+    };
+    let state = Arc::new(AppState::new(config));
+    for (method, path, body) in [
+        ("GET", "/v1/agents/sessions/hidden/transcript", ""),
+        (
+            "POST",
+            "/v1/agents/sessions/hidden/messages",
+            r#"{"message":"secret"}"#,
+        ),
+    ] {
+        let response = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .header("X-Aipa-Token", "test-token")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["error"], "not_found");
+    }
+    assert!(
+        ls_state
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|call| call.method != "GetCascadeTrajectorySteps"
+                && call.method != "SendUserCascadeMessage")
+    );
+    let response = build_router(state)
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/agents/sessions/allowed/messages")
+                .header("X-Aipa-Token", "test-token")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"message":"allowed"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
 async fn unused_port() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0")
         .await

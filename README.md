@@ -144,13 +144,15 @@ One broker can serve several agents at once, for example company GitHub Copilot 
 ./scripts/aipa-setup.sh --non-interactive --profile enterprise_safe \
   --agent copilot,antigravity \
   --workspace "$HOME/Work" --workspace "$HOME/Personal" \
+  --agent-workspace copilot="$HOME/Work" \
   --agent-workspace antigravity="$HOME/Personal" \
   ...
 ```
 
 - The app lists chats from both agents, each tagged with its agent, and asks which one to use when you start a new chat. Disconnected agents are shown but can't be selected.
-- `--agent-workspace <agent>=<path>` (repeatable) limits that agent to those folders: the app only lists, continues, approves or starts its chats there. The path must sit inside a `--workspace`. On a company machine, use it to keep a personal agent away from company repositories.
-- Existing configs keep working: `AIPA_ENABLED_AGENTS=copilot,antigravity` and `AIPA_AGENT_WORKSPACES_ANTIGRAVITY=<paths>` can be added to `~/.aipa/.env`.
+- In `enterprise_safe` with multiple agents, `--agent-workspace <agent>=<path>` is required for every agent. Roots must be existing directories within a `--workspace` and must not overlap between agents, including through symlinks. The interactive wizard asks for missing roots; non-interactive setup rejects missing or overlapping assignments.
+- Existing multi-agent `enterprise_safe` configurations must add an explicit workspace list for every enabled agent before the broker will start. The equivalent environment variables are `AIPA_AGENT_WORKSPACES_COPILOT` and `AIPA_AGENT_WORKSPACES_ANTIGRAVITY`.
+- These restrictions apply to AIPA, not to the agents' independent access to files or data pasted into a chat. Obtain company IT approval for the tools, accounts, and data flows; use OS-managed isolation when a strong boundary is required.
 
 ---
 

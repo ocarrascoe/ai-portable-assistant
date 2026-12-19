@@ -62,7 +62,7 @@ Before moving on, inspect `--check` output and clearly guide the user step-by-st
    - Windows: `winget install Gyan.FFmpeg`, install `whisper-cli.exe` from `ggml-org/whisper.cpp` releases onto `PATH`, and run `powershell -ExecutionPolicy Bypass -File scripts\aipa-setup.ps1 -DownloadWhisperModel`.
 
 ### Step 3: Run Deterministic Broker Setup
-Run setup non-interactively targeting `~/.aipa` (`%USERPROFILE%\.aipa` on Windows) with Tailscale Serve HTTPS (`--network-mode tailscale --public-host <MAGICDNS_HOST.ts.net>`) and `--ntfy-auto`:
+Run setup non-interactively targeting `~/.aipa` (`%USERPROFILE%\.aipa` on Windows) with Tailscale Serve HTTPS (`--network-mode tailscale --public-host <MAGICDNS_HOST.ts.net>`) and `--ntfy-auto`. For multiple agents under `enterprise_safe`, ask the user for separate, non-overlapping workspace roots and add one or more `--workspace` and `--agent-workspace <agent>=<path>` flags for every enabled agent. Never infer that an agent account is authorized for company data; obtain company IT approval.
 - macOS / Linux:
   ```bash
   ./scripts/aipa-setup.sh --non-interactive \
