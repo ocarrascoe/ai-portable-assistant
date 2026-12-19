@@ -3,6 +3,7 @@ import { AgentConversationSummary, FaceState } from '../../types/aipa';
 export type AgentArchetype = 'jarvis' | 'antigravity' | 'subagent';
 export type AgentHierarchyRole = 'orchestrator' | 'sub_orchestrator' | 'specialist' | 'worker';
 export type ModelTier =
+  | 'helium'
   | 'hydrogen'
   | 'neon'
   | 'carbon'
@@ -44,6 +45,7 @@ export function normalizeModelTier(raw?: string): ModelTier {
   if (low.includes('neon')) return 'neon';
   if (low.includes('carbon')) return 'carbon';
   if (low.includes('argon') || low === 'pro') return 'argon';
+  if (low.includes('helium')) return 'helium';
   if (low.includes('hydrogen')) return 'hydrogen';
   if (low.includes('flash')) return 'flash';
   return 'hydrogen';
@@ -51,6 +53,8 @@ export function normalizeModelTier(raw?: string): ModelTier {
 
 export function shortModelLabel(tier: ModelTier): string {
   switch (tier) {
+    case 'helium':
+      return 'Helium';
     case 'hydrogen':
       return 'Hydrogen 4';
     case 'neon':
@@ -72,6 +76,8 @@ export function shortModelLabel(tier: ModelTier): string {
 
 export function getModelTierColor(tier: ModelTier): string {
   switch (tier) {
+    case 'helium':
+      return '#22d3ee';
     case 'hydrogen':
       return '#38bdf8';
     case 'neon':

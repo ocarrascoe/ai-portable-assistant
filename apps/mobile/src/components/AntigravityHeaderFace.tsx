@@ -16,6 +16,7 @@ export interface ModelOption {
 }
 
 export const REAL_ANTIGRAVITY_MODELS: ModelOption[] = [
+  { id: 'helium', name: 'Gemini Helium', shortLabel: 'Helium', badge: 'Predilecto', color: '#22d3ee' },
   { id: 'hydrogen', name: 'Gemini 4 Hydrogen', shortLabel: 'Hydrogen 4', badge: 'Velocidad', color: '#38bdf8' },
   { id: 'neon', name: 'Gemini 4 Neon', shortLabel: 'Neon 4', badge: 'Razonamiento', color: '#2dd4bf' },
   { id: 'carbon', name: 'Gemini 4 Carbon', shortLabel: 'Carbon 4', badge: 'Horizonte Largo', color: '#818cf8' },

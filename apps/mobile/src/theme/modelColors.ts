@@ -8,6 +8,7 @@ export interface ThemedModelVisual {
 }
 
 const COSMOS_PALETTE: Record<string, ThemedModelVisual> = {
+  helium: { color: '#22d3ee', softBg: 'rgba(34, 211, 238, 0.16)', borderColor: 'rgba(34, 211, 238, 0.40)' },
   hydrogen: { color: '#38bdf8', softBg: 'rgba(56, 189, 248, 0.16)', borderColor: 'rgba(56, 189, 248, 0.40)' },
   neon: { color: '#2dd4bf', softBg: 'rgba(45, 212, 191, 0.16)', borderColor: 'rgba(45, 212, 191, 0.40)' },
   carbon: { color: '#818cf8', softBg: 'rgba(129, 140, 248, 0.16)', borderColor: 'rgba(129, 140, 248, 0.40)' },
@@ -25,6 +26,7 @@ export function getThemedModelVisual(modelId: string, theme: AppTheme): ThemedMo
   }
 
   switch (tier) {
+    case 'helium':
     case 'hydrogen':
       return {
         color: theme.colors.accentPrimary,

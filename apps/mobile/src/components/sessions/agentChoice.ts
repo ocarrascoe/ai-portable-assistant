@@ -3,6 +3,11 @@ import type { AgentStatus } from '../../api/aipaClient';
 export function formatProviderName(raw: string): string {
   const trimmed = raw.trim().toLowerCase();
   if (!trimmed) return 'Agente';
+  if (trimmed === 'copilot') return 'Copilot';
+  if (trimmed === 'antigravity') return 'Antigravity';
+  if (trimmed === 'claude') return 'Claude';
+  if (trimmed === 'codex') return 'Codex';
+  if (trimmed === 'custom') return 'Custom CLI';
   return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
 }
 
