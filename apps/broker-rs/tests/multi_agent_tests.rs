@@ -179,6 +179,18 @@ async fn router_merges_sessions_and_routes_each_call_to_the_owning_agent() {
 }
 
 #[tokio::test]
+async fn router_rejects_duplicate_session_ids_across_agents() {
+    let copilot = FakeAgent::new("copilot", true, &["duplicate"]);
+    let antigravity = FakeAgent::new("antigravity", true, &["duplicate"]);
+    let router = AgentRouter::new(vec![copilot, antigravity]);
+
+    assert!(matches!(
+        router.list_sessions().await,
+        Err(AgentError::ProviderFailure(_))
+    ));
+}
+
+#[tokio::test]
 async fn router_keeps_working_when_one_agent_is_offline() {
     let copilot = FakeAgent::new("copilot", true, &["work-chat"]);
     let antigravity = FakeAgent::new("antigravity", false, &["personal-chat"]);
@@ -344,6 +356,82 @@ async fn capabilities_lists_every_enabled_agent() {
 }
 
 #[tokio::test]
+async fn workspace_discovery_is_limited_to_the_selected_agent() {
+    let work = TempDir::new().unwrap();
+    let personal = TempDir::new().unwrap();
+    let (state, _) = multi_agent_state(work.path(), personal.path());
+    let response = build_router(state)
+        .oneshot(
+            Request::builder()
+                .uri("/v1/agents/workspaces?agent=antigravity")
+                .header("X-Aipa-Token", TOKEN)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    let paths: Vec<&str> = body["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|workspace| workspace["path"].as_str().unwrap())
+        .collect();
+    assert!(paths.contains(&personal.path().to_str().unwrap()));
+    assert!(!paths.contains(&work.path().to_str().unwrap()));
+}
+
+#[tokio::test]
+async fn tracker_dispatch_cannot_send_items_to_a_non_default_agent_session() {
+    let work = TempDir::new().unwrap();
+    let personal = TempDir::new().unwrap();
+    let copilot = FakeAgent::new("copilot", true, &[]);
+    let antigravity = FakeAgent::new("antigravity", true, &[]);
+    antigravity.sessions.lock().unwrap().push(session(
+        "personal-chat",
+        "antigravity",
+        personal.path(),
+    ));
+    let router = AgentRouter::new(vec![copilot, antigravity.clone()]);
+    let config = BrokerConfig {
+        profile: SecurityProfile::EnterpriseSafe,
+        agent_provider: "copilot".to_string(),
+        enabled_agents: vec!["copilot".to_string(), "antigravity".to_string()],
+        agent_workspaces: BTreeMap::from([
+            ("copilot".to_string(), vec![work.path().to_path_buf()]),
+            (
+                "antigravity".to_string(),
+                vec![personal.path().to_path_buf()],
+            ),
+        ]),
+        tracker_provider: "local_markdown".to_string(),
+        allowed_workspaces: vec![work.path().to_path_buf(), personal.path().to_path_buf()],
+        token_hash: hash_token(TOKEN),
+        audit_log_path: work.path().join("audit.jsonl"),
+        ..BrokerConfig::default()
+    };
+    let state = Arc::new(AppState::with_provider(config, Arc::new(router)));
+    let response = build_router(state)
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/trackers/items/WORK-1/dispatch")
+                .header("X-Aipa-Token", TOKEN)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({ "session_id": "personal-chat" }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert!(antigravity.messages.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn enterprise_artifacts_require_a_visible_antigravity_session() {
     let work = TempDir::new().unwrap();
     let personal = TempDir::new().unwrap();
@@ -351,6 +439,7 @@ async fn enterprise_artifacts_require_a_visible_antigravity_session() {
     for path in [
         "/v1/agents/sessions/hidden/artifacts",
         "/v1/agents/sessions/hidden/artifacts/notes.md",
+        "/v1/agents/sessions/hidden/attachments/photo.png",
     ] {
         let response = build_router(state.clone())
             .oneshot(
@@ -364,27 +453,65 @@ async fn enterprise_artifacts_require_a_visible_antigravity_session() {
             .unwrap();
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
+
+    let response = build_router(state)
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/agents/sessions/hidden/model")
+                .header("X-Aipa-Token", TOKEN)
+                .header("content-type", "application/json")
+                .body(Body::from(json!({ "model": "gpt-4.1" }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
 
 #[test]
 fn config_rejects_unknown_agents_and_env_enables_extra_agents() {
-    let mut config = BrokerConfig::default();
+    let workspace = TempDir::new().unwrap();
+    assert!(BrokerConfig::default().validate_agents().is_err());
+    let mut config = BrokerConfig {
+        allowed_workspaces: vec![workspace.path().to_path_buf()],
+        ..BrokerConfig::default()
+    };
     config
         .apply_env_with(|key| match key {
-            "AIPA_ENABLED_AGENTS" => Some("antigravity, copilot".to_string()),
+            "AIPA_AGENT_PROVIDER" => Some("antigravity".to_string()),
             _ => None,
         })
         .unwrap();
-    assert_eq!(config.enabled_agent_ids(), vec!["copilot", "antigravity"]);
+    assert_eq!(config.enabled_agent_ids(), vec!["antigravity"]);
+    assert!(config.validate_agents().is_ok());
+
+    config.enabled_agents = vec!["copilot".to_string()];
     assert!(config.validate_agents().is_err());
+    config.enabled_agents.clear();
     config.profile = SecurityProfile::Personal;
     assert!(config.validate_agents().is_ok());
 
-    config.enabled_agents.push("claude".to_string());
+    config.agent_provider = "claude".to_string();
+    config.enabled_agents.clear();
     assert!(config.validate_agents().is_ok());
 
     config.enabled_agents.push("unknown-agent".to_string());
     assert!(config.validate_agents().is_err());
+}
+
+#[test]
+fn enterprise_safe_rejects_cli_agents_without_confinement_and_approval_gates() {
+    let workspace = TempDir::new().unwrap();
+    let mut config = BrokerConfig {
+        agent_provider: "claude".to_string(),
+        allowed_workspaces: vec![workspace.path().to_path_buf()],
+        ..BrokerConfig::default()
+    };
+    assert!(config.validate_agents().is_err());
+
+    config.profile = SecurityProfile::Personal;
+    assert!(config.validate_agents().is_ok());
 }
 
 #[test]
@@ -465,7 +592,7 @@ fn agent_workspace_allowlist_scopes_the_provider_and_must_narrow_the_global_one(
 }
 
 #[test]
-fn enterprise_multi_agent_config_requires_disjoint_explicit_roots() {
+fn multi_agent_config_requires_disjoint_explicit_roots_in_every_profile() {
     let root = TempDir::new().unwrap();
     let work = root.path().join("work");
     let nested = work.join("nested");
@@ -486,6 +613,8 @@ fn enterprise_multi_agent_config_requires_disjoint_explicit_roots() {
         config.agent_workspace_allowlist("copilot").unwrap(),
         std::slice::from_ref(&work)
     );
+    config.profile = SecurityProfile::Personal;
+    assert!(config.validate_agents().is_ok());
 
     config.agent_workspaces.insert("antigravity".into(), vec![]);
     assert!(config.validate_agents().is_err());
@@ -508,7 +637,7 @@ fn enterprise_multi_agent_config_requires_disjoint_explicit_roots() {
 
 #[cfg(unix)]
 #[test]
-fn enterprise_multi_agent_rejects_symlinked_overlapping_roots() {
+fn multi_agent_config_rejects_symlinked_overlapping_roots() {
     let root = TempDir::new().unwrap();
     let work = root.path().join("work");
     let link = root.path().join("personal");

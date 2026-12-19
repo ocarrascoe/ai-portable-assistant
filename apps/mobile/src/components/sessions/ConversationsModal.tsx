@@ -82,10 +82,41 @@ export const ConversationsModal: React.FC<Props> = ({
   const [promptInput, setPromptInput] = useState('');
   const [agentChoice, setAgentChoice] = useState<string | null>(null);
   const selectedAgent = resolveSelectedAgent(agents, agentChoice);
+  const [agentWorkspaces, setAgentWorkspaces] = useState<WorkspaceEntry[]>([]);
   const [actionsSession, setActionsSession] = useState<AgentSession | null>(null);
   const [actionToast, setActionToast] = useState<string | null>(null);
   const [quota, setQuota] = useState<QuotaResponse | null>(null);
   const [quotaLoading, setQuotaLoading] = useState(false);
+
+  useEffect(() => {
+    setWorkspaceInput('');
+  }, [selectedAgent]);
+
+  useEffect(() => {
+    if (!composerOpen) return;
+    let active = true;
+    if (!client) {
+      setAgentWorkspaces(agents.length < 2 ? workspaces : []);
+      return () => {
+        active = false;
+      };
+    }
+    setAgentWorkspaces([]);
+    void client
+      .listWorkspaces(selectedAgent)
+      .then((items) => {
+        if (active) setAgentWorkspaces(items);
+      })
+      .catch(() => {
+        if (active) {
+          setAgentWorkspaces([]);
+          setActionToast('No se pudieron cargar los workspaces permitidos.');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [agents.length, client, composerOpen, selectedAgent, workspaces]);
 
   const loadQuota = useCallback(async () => {
     if (!client) return;
@@ -136,7 +167,11 @@ export const ConversationsModal: React.FC<Props> = ({
   const handleCreate = async () => {
     const prompt = promptInput.trim();
     if (!prompt) return;
-    const defaultWs = sessions.find((x) => !x.is_subagent)?.workspace || sessions[0]?.workspace || '/workspace';
+    const defaultWs = agentWorkspaces[0]?.path;
+    if (!workspaceInput.trim() && !defaultWs) {
+      setActionToast('No hay workspaces permitidos para este agente.');
+      return;
+    }
     await onCreateSession(workspaceInput.trim() || defaultWs, prompt, selectedAgent);
     setPromptInput('');
     setComposerOpen(false);
@@ -373,13 +408,13 @@ export const ConversationsModal: React.FC<Props> = ({
                   })}
                 </View>
               ) : null}
-              {workspaces.length > 0 ? (
+              {agentWorkspaces.length > 0 ? (
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={s.chipsRow}
                 >
-                  {workspaces.slice(0, 12).map((ws) => {
+                  {agentWorkspaces.slice(0, 12).map((ws) => {
                     const active = workspaceInput === ws.path;
                     return (
                       <Pressable
@@ -417,7 +452,7 @@ export const ConversationsModal: React.FC<Props> = ({
               <TextInput
                 value={workspaceInput}
                 onChangeText={setWorkspaceInput}
-                placeholder={sessions[0]?.workspace || '/ruta/al/repositorio'}
+                placeholder={agentWorkspaces[0]?.path || '/ruta/al/repositorio'}
                 placeholderTextColor={appTheme.colors.textMuted}
                 autoCapitalize="none"
                 style={[

@@ -129,16 +129,16 @@ After `--install-bridge` / `-InstallBridge`, open VS Code Command Palette (`Cmd+
 | Capability | `enterprise_safe` (Default) | `personal` |
 | :--- | :--- | :--- |
 | Network Binding | Loopback (`127.0.0.1`) or Tailscale Serve / `lan_tls` | Flexible (loopback, Tailscale, LAN TLS) |
-| Coding Agent | `copilot` via `127.0.0.1:8766` bridge (add `antigravity` explicitly with `--agent copilot,antigravity`) | `copilot`, local `antigravity` daemon, or both |
-| Workspace Access | Canonical allowlist (`ALLOWED_WORKSPACES`) | Canonical allowlist (`ALLOWED_WORKSPACES`) |
+| Coding Agent | User-configured supported agents; CLI adapters are refused until they enforce OS confinement and approval-gated actions | User-configured agents |
+| Workspace Access | Canonical allowlist, narrowed per agent when several agents are enabled | Canonical allowlist, narrowed per agent when several agents are enabled |
 | Issue Trackers | `none`, `jira`, `local_markdown` only | `none`, `jira`, `local_markdown`, `notion` |
 | Push Notifications | Blind Push (redacted: no code, paths, or repo names) | Full summary or Blind Push |
 | Speech-to-Text | 100% local (`whisper-cli` + `ggml-small.bin`) | Local `whisper-cli` |
 | Human Approval Gate | Required (`WAITING` state) for edits/commands | Configurable |
 
-### Using Copilot and Antigravity Together
+### Using Multiple Agents With Separate Workspaces
 
-One broker can serve several agents at once, for example company GitHub Copilot plus a personal Antigravity install on the same work computer. Pass them comma-separated (the first one is the default):
+Agent roles are not hard-coded: the user chooses the enabled agents and assigns each one its permitted workspace roots. The first agent is the broker default:
 
 ```bash
 ./scripts/aipa-setup.sh --non-interactive --profile enterprise_safe \
@@ -150,9 +150,12 @@ One broker can serve several agents at once, for example company GitHub Copilot 
 ```
 
 - The app lists chats from both agents, each tagged with its agent, and asks which one to use when you start a new chat. Disconnected agents are shown but can't be selected.
-- In `enterprise_safe` with multiple agents, `--agent-workspace <agent>=<path>` is required for every agent. Roots must be existing directories within a `--workspace` and must not overlap between agents, including through symlinks. The interactive wizard asks for missing roots; non-interactive setup rejects missing or overlapping assignments.
-- Existing multi-agent `enterprise_safe` configurations must add an explicit workspace list for every enabled agent before the broker will start. The equivalent environment variables are `AIPA_AGENT_WORKSPACES_COPILOT` and `AIPA_AGENT_WORKSPACES_ANTIGRAVITY`.
-- These restrictions apply to AIPA, not to the agents' independent access to files or data pasted into a chat. Obtain company IT approval for the tools, accounts, and data flows; use OS-managed isolation when a strong boundary is required.
+- For any multi-agent setup, `--agent-workspace <agent>=<path>` is required for every enabled agent. Roots must be existing directories within a `--workspace` and must not overlap between agents, including through symlinks. The interactive wizard asks for missing roots; non-interactive setup rejects missing or overlapping assignments.
+- Every broker requires at least one global allowed workspace. A single-agent broker uses that list; a multi-agent broker uses each agent's narrower list.
+- The mobile workspace picker and the VS Code bridge use the selected agent's roots rather than exposing the global union of workspaces.
+- Tracker dispatch goes only to the configured default agent. Put the intended tracker recipient first in `--agent`; requests targeting another agent are rejected.
+- `enterprise_safe` refuses Claude/Codex/custom CLI adapters until those adapters enforce OS confinement and approval-gated actions. This capability restriction does not assign Copilot or Antigravity to a work or personal role.
+- These are AIPA routing controls, not OS-level isolation: an agent process running as the same OS user may still access files outside AIPA's APIs, and users can paste data into any chat. Use OS-managed isolation where a strong boundary is required. Company-managed devices, accounts, providers, and data flows require IT approval.
 
 ---
 

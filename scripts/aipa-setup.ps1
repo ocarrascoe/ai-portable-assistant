@@ -181,7 +181,27 @@ function Install-VscodeBridge {
         Write-Host "[WARN] AIPA_COPILOT_BRIDGE_SECRET is empty in $envFile; skipped settings.json sync."
         return
     }
-    $rawWorkspaces = Read-EnvValueFromFile $envFile "AIPA_ALLOWED_WORKSPACES"
+    $defaultAgent = (Read-EnvValueFromFile $envFile "AIPA_AGENT_PROVIDER").Trim().ToLowerInvariant()
+    $configuredAgents = @((Read-EnvValueFromFile $envFile "AIPA_ENABLED_AGENTS") -split "," | ForEach-Object {
+        $agent = $_.Trim().ToLowerInvariant()
+        if ($agent -eq "github-copilot") { "copilot" } else { $agent }
+    } | Where-Object { $_ })
+    if ($defaultAgent -eq "github-copilot") { $defaultAgent = "copilot" }
+    if ($defaultAgent) { $configuredAgents += $defaultAgent }
+    $uniqueAgents = @($configuredAgents | Select-Object -Unique)
+    if ($configuredAgents -notcontains "copilot" -and $configuredAgents -notcontains "github-copilot") {
+        Write-Host "[INFO] Copilot is not enabled in this broker configuration; skipped bridge settings."
+        return
+    }
+
+    $rawWorkspaces = Read-EnvValueFromFile $envFile "AIPA_AGENT_WORKSPACES_COPILOT"
+    if ([string]::IsNullOrWhiteSpace($rawWorkspaces)) {
+        if ($uniqueAgents.Count -gt 1) {
+            Write-Error "Multi-agent setup requires AIPA_AGENT_WORKSPACES_COPILOT; refusing to use global workspaces."
+            exit 1
+        }
+        $rawWorkspaces = Read-EnvValueFromFile $envFile "AIPA_ALLOWED_WORKSPACES"
+    }
     $allowedWorkspaces = @()
     if (-not [string]::IsNullOrWhiteSpace($rawWorkspaces)) {
         $allowedWorkspaces = @($rawWorkspaces.Split([System.IO.Path]::PathSeparator) | ForEach-Object { $_.Trim() } | Where-Object { $_ })

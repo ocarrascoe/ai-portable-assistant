@@ -72,6 +72,12 @@ struct TranscriptQuery {
     offset: usize,
 }
 
+#[derive(Debug, Default, Deserialize)]
+struct WorkspacesQuery {
+    #[serde(default)]
+    agent: Option<String>,
+}
+
 #[derive(Debug, Serialize)]
 struct TranscriptResponse {
     session_id: String,
@@ -229,9 +235,29 @@ async fn get_quota_handler(State(state): State<Arc<AppState>>) -> Response {
     }
 }
 
-async fn list_workspaces_handler(State(state): State<Arc<AppState>>) -> Response {
+async fn list_workspaces_handler(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<WorkspacesQuery>,
+) -> Response {
+    let agent = match query.agent.as_deref() {
+        Some(raw) => match crate::config::normalize_agent_id(raw) {
+            Some(id) if state.config.is_agent_enabled(id) => id,
+            _ => {
+                return AgentError::BadRequest(format!(
+                    "agent '{}' is not enabled on this broker",
+                    raw
+                ))
+                .into_response();
+            }
+        },
+        None => state.config.default_agent_id(),
+    };
+    let roots = state
+        .config
+        .agent_workspace_allowlist(agent)
+        .unwrap_or(&state.config.allowed_workspaces);
     let mut items: Vec<serde_json::Value> = Vec::new();
-    for root in &state.config.allowed_workspaces {
+    for root in roots {
         if !root.is_dir() {
             continue;
         }
@@ -314,6 +340,37 @@ pub(crate) fn resolve_agent_workspace(
     Ok((agent, safe))
 }
 
+pub(crate) async fn require_visible_session(
+    state: &AppState,
+    id: &str,
+) -> Result<AgentSession, Response> {
+    let safe_id =
+        validate_single_segment_id(id, "session_id").map_err(IntoResponse::into_response)?;
+    let sessions = state
+        .agent_provider
+        .list_sessions()
+        .await
+        .map_err(IntoResponse::into_response)?;
+    let session = sessions
+        .into_iter()
+        .find(|session| session.id == safe_id)
+        .ok_or_else(|| AgentError::SessionNotFound(safe_id.to_string()).into_response())?;
+    let Some(agent) = crate::config::normalize_agent_id(&session.provider) else {
+        return Err(AgentError::SessionNotFound(safe_id.to_string()).into_response());
+    };
+    if !state.config.is_agent_enabled(agent) {
+        return Err(AgentError::SessionNotFound(safe_id.to_string()).into_response());
+    }
+    let roots = state
+        .config
+        .agent_workspace_allowlist(agent)
+        .unwrap_or(&state.config.allowed_workspaces);
+    if security::resolve_safe_workspace(roots, &session.workspace).is_err() {
+        return Err(AgentError::SessionNotFound(safe_id.to_string()).into_response());
+    }
+    Ok(session)
+}
+
 async fn create_session_handler(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -366,13 +423,17 @@ async fn get_transcript_handler(
     Path(id): Path<String>,
     Query(query): Query<TranscriptQuery>,
 ) -> Response {
+    let session = match require_visible_session(&state, &id).await {
+        Ok(session) => session,
+        Err(response) => return response,
+    };
     match state
         .agent_provider
-        .get_transcript_page(&id, query.limit, query.offset)
+        .get_transcript_page(&session.id, query.limit, query.offset)
         .await
     {
         Ok(page) => Json(TranscriptResponse {
-            session_id: id,
+            session_id: session.id,
             messages: page.messages,
             total_count: page.total_count,
             has_more: page.has_more,
@@ -391,9 +452,16 @@ async fn send_message_handler(
     Json(payload): Json<SendMessagePayload>,
 ) -> Response {
     let device_id = extract_device_id(&headers);
+    let session = match require_visible_session(&state, &id).await {
+        Ok(session) => session,
+        Err(response) => {
+            record_audit(&state, &device_id, "session_message", "denied");
+            return response;
+        }
+    };
     match state
         .agent_provider
-        .send_message_with_model(&id, payload.message, payload.model)
+        .send_message_with_model(&session.id, payload.message, payload.model)
         .await
     {
         Ok(mut res) => {
@@ -430,7 +498,14 @@ async fn stop_session_handler(
     Path(id): Path<String>,
 ) -> Response {
     let device_id = extract_device_id(&headers);
-    match state.agent_provider.stop_session(&id).await {
+    let session = match require_visible_session(&state, &id).await {
+        Ok(session) => session,
+        Err(response) => {
+            record_audit(&state, &device_id, "session_stop", "denied");
+            return response;
+        }
+    };
+    match state.agent_provider.stop_session(&session.id).await {
         Ok(session) => {
             emit_state_event(&state, "session_stopped", &session, "Session stopped");
             record_audit(&state, &device_id, "session_stop", "stopped");
@@ -450,13 +525,21 @@ async fn respond_interaction_handler(
     let action = format!("interaction_respond:{id}:{}", payload.interaction_id);
     let approved = payload.approved;
 
+    let session = match require_visible_session(&state, &id).await {
+        Ok(session) => session,
+        Err(response) => {
+            record_audit(&state, &device_id, &action, "denied");
+            return response;
+        }
+    };
+
     if approved {
         let require_proof = state.config.profile.is_enterprise_safe();
         match payload.approval_proof.as_ref() {
             Some(proof) => {
                 match state
                     .approval_authority
-                    .verify_and_consume(&id, &payload.interaction_id, proof)
+                    .verify_and_consume(&session.id, &payload.interaction_id, proof)
                     .await
                 {
                     Ok(verified_device) => {
@@ -476,7 +559,11 @@ async fn respond_interaction_handler(
         }
     }
 
-    match state.agent_provider.respond_interaction(&id, payload).await {
+    match state
+        .agent_provider
+        .respond_interaction(&session.id, payload)
+        .await
+    {
         Ok(mut res) => {
             state
                 .approval_authority
@@ -506,15 +593,18 @@ async fn set_model_handler(
     Json(payload): Json<SetModelPayload>,
 ) -> Response {
     let device_id = extract_device_id(&headers);
-    let safe_id = match validate_single_segment_id(&id, "session_id") {
-        Ok(v) => v,
-        Err(err) => return err.into_response(),
+    let safe_id = match require_visible_session(&state, &id).await {
+        Ok(session) => session.id,
+        Err(response) => {
+            record_audit(&state, &device_id, "session_set_model", "denied");
+            return response;
+        }
     };
     let model = payload.model.trim().to_ascii_lowercase();
     if model.is_empty() {
         return AgentError::BadRequest("model cannot be empty".to_string()).into_response();
     }
-    if let Err(err) = save_conversation_model(&default_models_file_path(), safe_id, &model) {
+    if let Err(err) = save_conversation_model(&default_models_file_path(), &safe_id, &model) {
         return AgentError::ProviderFailure(format!("failed to save model: {err}")).into_response();
     }
     record_audit(&state, &device_id, "session_set_model", &model);
@@ -533,9 +623,12 @@ async fn patch_session_annotations_handler(
     Json(payload): Json<AnnotationsPatchPayload>,
 ) -> Response {
     let device_id = extract_device_id(&headers);
-    let safe_id = match validate_single_segment_id(&id, "session_id") {
-        Ok(v) => v,
-        Err(err) => return err.into_response(),
+    let safe_id = match require_visible_session(&state, &id).await {
+        Ok(session) => session.id,
+        Err(response) => {
+            record_audit(&state, &device_id, "session_patch_annotations", "denied");
+            return response;
+        }
     };
     if payload.title.is_none() && payload.pinned.is_none() && payload.archived.is_none() {
         return AgentError::BadRequest("missing annotation field".to_string()).into_response();
@@ -543,7 +636,7 @@ async fn patch_session_annotations_handler(
     if let Err(err) = state
         .agent_provider
         .update_annotations(
-            safe_id,
+            &safe_id,
             payload.title.as_deref(),
             payload.pinned,
             payload.archived,
@@ -554,7 +647,7 @@ async fn patch_session_annotations_handler(
     }
     let saved = match save_session_annotation(
         &default_annotations_file_path(),
-        safe_id,
+        &safe_id,
         payload.title.as_deref(),
         payload.pinned,
         payload.archived,
@@ -583,9 +676,12 @@ async fn fork_session_handler(
     body: axum::body::Bytes,
 ) -> Response {
     let device_id = extract_device_id(&headers);
-    let safe_id = match validate_single_segment_id(&id, "session_id") {
-        Ok(v) => v,
-        Err(err) => return err.into_response(),
+    let safe_id = match require_visible_session(&state, &id).await {
+        Ok(session) => session.id,
+        Err(response) => {
+            record_audit(&state, &device_id, "session_fork", "denied");
+            return response;
+        }
     };
     let payload: ForkSessionPayload = if body.is_empty() {
         ForkSessionPayload::default()
@@ -594,7 +690,7 @@ async fn fork_session_handler(
     };
     match state
         .agent_provider
-        .fork_session(safe_id, payload.title.as_deref())
+        .fork_session(&safe_id, payload.title.as_deref())
         .await
     {
         Ok(new_id) => {
@@ -626,21 +722,20 @@ async fn list_artifacts_handler(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Response {
-    if state.config.profile.is_enterprise_safe() && !state.config.is_agent_enabled("antigravity") {
-        return Json(serde_json::json!({
-            "session_id": id,
-            "artifacts": [],
-        }))
-        .into_response();
-    }
-    if state.config.profile.is_enterprise_safe()
-        && let Err(response) = require_antigravity_session(&state, &id).await
-    {
-        return response;
-    }
-    match list_session_artifacts(&default_antigravity_brain_dir(), &id) {
+    let session = match require_visible_session(&state, &id).await {
+        Ok(session) if session.provider == "antigravity" => session,
+        Ok(session) => {
+            return Json(serde_json::json!({
+                "session_id": session.id,
+                "artifacts": [],
+            }))
+            .into_response();
+        }
+        Err(response) => return response,
+    };
+    match list_session_artifacts(&default_antigravity_brain_dir(), &session.id) {
         Ok(artifacts) => Json(serde_json::json!({
-            "session_id": id,
+            "session_id": session.id,
             "artifacts": artifacts,
         }))
         .into_response(),
@@ -652,40 +747,14 @@ async fn read_artifact_handler(
     State(state): State<Arc<AppState>>,
     Path((id, name)): Path<(String, String)>,
 ) -> Response {
-    if state.config.profile.is_enterprise_safe() && !state.config.is_agent_enabled("antigravity") {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(serde_json::json!({
-                "error": "forbidden",
-                "message": "local antigravity artifacts are disabled in enterprise_safe copilot mode",
-            })),
-        )
-            .into_response();
-    }
-    if state.config.profile.is_enterprise_safe()
-        && let Err(response) = require_antigravity_session(&state, &id).await
-    {
-        return response;
-    }
-    match read_session_artifact(&default_antigravity_brain_dir(), &id, &name) {
+    let session = match require_visible_session(&state, &id).await {
+        Ok(session) if session.provider == "antigravity" => session,
+        Ok(_) => return StatusCode::FORBIDDEN.into_response(),
+        Err(response) => return response,
+    };
+    match read_session_artifact(&default_antigravity_brain_dir(), &session.id, &name) {
         Ok(detail) => Json(detail).into_response(),
         Err(err) => err.into_response(),
-    }
-}
-
-async fn require_antigravity_session(state: &AppState, id: &str) -> Result<(), Response> {
-    let sessions = state
-        .agent_provider
-        .list_sessions()
-        .await
-        .map_err(IntoResponse::into_response)?;
-    if sessions
-        .iter()
-        .any(|session| session.id == id && session.provider == "antigravity")
-    {
-        Ok(())
-    } else {
-        Err(AgentError::SessionNotFound(id.to_string()).into_response())
     }
 }
 
@@ -696,6 +765,13 @@ async fn upload_attachment_handler(
     mut multipart: Multipart,
 ) -> Response {
     let device_id = extract_device_id(&headers);
+    let session = match require_visible_session(&state, &id).await {
+        Ok(session) => session,
+        Err(response) => {
+            record_audit(&state, &device_id, "session_attachment_upload", "denied");
+            return response;
+        }
+    };
     let mut picked: Option<(String, Vec<u8>)> = None;
 
     while let Ok(Some(field)) = multipart.next_field().await {
@@ -726,7 +802,7 @@ async fn upload_attachment_handler(
             .into_response();
     };
 
-    match save_session_attachment(&default_attachments_dir(), &id, &filename, &bytes) {
+    match save_session_attachment(&default_attachments_dir(), &session.id, &filename, &bytes) {
         Ok(saved) => {
             record_audit(&state, &device_id, "session_attachment_upload", "allowed");
             (StatusCode::CREATED, Json(saved)).into_response()
@@ -738,8 +814,15 @@ async fn upload_attachment_handler(
     }
 }
 
-async fn get_attachment_handler(Path((id, name)): Path<(String, String)>) -> Response {
-    let path = match read_session_attachment(&default_attachments_dir(), &id, &name) {
+async fn get_attachment_handler(
+    State(state): State<Arc<AppState>>,
+    Path((id, name)): Path<(String, String)>,
+) -> Response {
+    let session = match require_visible_session(&state, &id).await {
+        Ok(session) => session,
+        Err(response) => return response,
+    };
+    let path = match read_session_attachment(&default_attachments_dir(), &session.id, &name) {
         Ok(p) => p,
         Err(err) => return err.into_response(),
     };

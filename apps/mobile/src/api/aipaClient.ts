@@ -615,7 +615,7 @@ export interface AipaBrokerClient {
   registerPushToken: (token: string, deviceName?: string) => Promise<{ registered_tokens: number }>;
   sendTestPush: () => Promise<{ recipients: number }>;
   getHealthDiagnostics: () => Promise<DiagnosticsResponse>;
-  listWorkspaces: () => Promise<WorkspaceEntry[]>;
+  listWorkspaces: (agent?: string) => Promise<WorkspaceEntry[]>;
   subscribeStateStream: (
     onEvent: (event: StateStreamEvent) => void,
     onError?: (err: Error) => void,
@@ -874,8 +874,9 @@ export function createAipaClient(
 
     getQuota: () => requestJson('/v1/agents/quota', QuotaResponseSchema, { method: 'GET' }),
 
-    listWorkspaces: async () => {
-      const res = await requestJson('/v1/agents/workspaces', WorkspacesListResponseSchema, {
+    listWorkspaces: async (agent) => {
+      const query = agent ? `?agent=${encodeURIComponent(agent)}` : '';
+      const res = await requestJson(`/v1/agents/workspaces${query}`, WorkspacesListResponseSchema, {
         method: 'GET',
       });
       return res.workspaces;

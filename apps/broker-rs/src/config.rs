@@ -51,12 +51,12 @@ pub struct BrokerConfig {
     pub profile: SecurityProfile,
     /// Default agent for new sessions. Always enabled.
     pub agent_provider: String,
-    /// Additional agents enabled alongside `agent_provider`, e.g. company Copilot plus a
-    /// personal Antigravity install on the same workstation. Users pick one per chat.
+    /// Additional agents enabled alongside `agent_provider`. Users assign each agent its own
+    /// workspace scope and pick one per chat.
     #[serde(default)]
     pub enabled_agents: Vec<String>,
     /// Per-agent workspace allowlists (each must sit inside `allowed_workspaces`).
-    /// Required for each agent when multiple agents are enabled under `enterprise_safe`.
+    /// Required for each agent when multiple agents are enabled.
     #[serde(default)]
     pub agent_workspaces: BTreeMap<String, Vec<PathBuf>>,
     pub tracker_provider: String,
@@ -152,7 +152,7 @@ pub enum ConfigError {
     Parse(#[from] toml::de::Error),
     #[error("invalid security profile '{0}'")]
     InvalidProfile(String),
-    #[error("unknown coding agent '{0}' (expected copilot or antigravity)")]
+    #[error("unknown coding agent '{0}'")]
     InvalidAgent(String),
     #[error("invalid agent workspace configuration: {0}")]
     InvalidAgentWorkspace(String),
@@ -405,6 +405,11 @@ impl BrokerConfig {
     /// Fail closed on unknown agent names so a typo never silently disables a restriction, and
     /// on per-agent roots outside `allowed_workspaces` (an agent may only be narrowed).
     pub fn validate_agents(&self) -> Result<(), ConfigError> {
+        if self.allowed_workspaces.is_empty() {
+            return Err(ConfigError::InvalidAgentWorkspace(
+                "at least one allowed workspace directory is required".to_string(),
+            ));
+        }
         let mut names: Vec<&str> = vec![self.agent_provider.as_str()];
         names.extend(self.enabled_agents.iter().map(String::as_str));
         names.extend(self.agent_workspaces.keys().map(String::as_str));
@@ -445,11 +450,28 @@ impl BrokerConfig {
             }
         }
         let enabled = self.enabled_agent_ids();
-        if self.profile.is_enterprise_safe() && enabled.len() > 1 {
+        for agent in &enabled {
+            if matches!(*agent, "claude" | "codex" | "custom") && self.profile.is_enterprise_safe()
+            {
+                return Err(ConfigError::InvalidAgentWorkspace(format!(
+                    "{agent}: enterprise_safe requires an adapter with enforced OS confinement and approval-gated actions; this CLI adapter does not provide both"
+                )));
+            }
+        }
+        if self
+            .agent_workspaces
+            .keys()
+            .any(|name| normalize_agent_id(name).is_some_and(|id| !enabled.contains(&id)))
+        {
+            return Err(ConfigError::InvalidAgentWorkspace(
+                "workspace scopes may only be configured for enabled agents".to_string(),
+            ));
+        }
+        if enabled.len() > 1 {
             for agent in enabled {
                 if self.agent_workspace_allowlist(agent).is_none() {
                     return Err(ConfigError::InvalidAgentWorkspace(format!(
-                        "{agent}: enterprise_safe with multiple agents requires a non-empty workspace list for every agent"
+                        "{agent}: multiple agents require an explicit non-empty workspace list for every agent"
                     )));
                 }
             }

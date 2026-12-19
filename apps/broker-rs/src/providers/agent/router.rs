@@ -127,12 +127,21 @@ impl AgentProvider for AgentRouter {
     /// Merge sessions from every agent; one unreachable agent must not hide the others.
     async fn list_sessions(&self) -> Result<Vec<AgentSession>, AgentError> {
         let mut merged = Vec::new();
+        let mut seen: HashMap<String, usize> = HashMap::new();
         let mut first_err = None;
         let mut any_ok = false;
         for (idx, provider) in self.providers.iter().enumerate() {
             match provider.list_sessions().await {
                 Ok(sessions) => {
                     any_ok = true;
+                    for session in &sessions {
+                        if seen.insert(session.id.clone(), idx).is_some() {
+                            return Err(AgentError::ProviderFailure(
+                                "duplicate session id across agent providers; refusing ambiguous ownership"
+                                    .to_string(),
+                            ));
+                        }
+                    }
                     self.remember(idx, sessions.iter().map(|s| s.id.clone()));
                     merged.extend(sessions);
                 }

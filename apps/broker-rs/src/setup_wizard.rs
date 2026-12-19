@@ -39,7 +39,7 @@ pub struct EnvironmentReport {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SetupAnswers {
     pub profile: SecurityProfile,
-    /// One agent or a comma-separated list (`copilot,antigravity`); the first is the default.
+    /// One agent or a comma-separated list; the first is the default.
     pub agent_provider: String,
     pub tracker_provider: String,
     pub workspaces: Vec<PathBuf>,
@@ -51,7 +51,7 @@ pub struct SetupAnswers {
     pub ntfy_topic: Option<String>,
     #[serde(default)]
     pub whisper_model_path: Option<PathBuf>,
-    /// Per-agent workspace allowlists, e.g. keep personal Antigravity on personal repos.
+    /// Per-agent workspace allowlists. Multi-agent setups require a disjoint scope per agent.
     #[serde(default)]
     pub agent_workspaces: BTreeMap<String, Vec<PathBuf>>,
 }
@@ -76,9 +76,7 @@ pub struct SetupOutcome {
 pub enum SetupError {
     #[error("invalid workspace configuration: {0}")]
     InvalidWorkspace(String),
-    #[error(
-        "unsupported agent provider '{0}' (expected copilot, antigravity, or copilot,antigravity)"
-    )]
+    #[error("unsupported agent provider '{0}'")]
     InvalidAgentProvider(String),
     #[error("invalid agent workspace: {0}")]
     InvalidAgentWorkspace(String),
@@ -1157,7 +1155,7 @@ fn prompt_interactive_answers(
 
     let mut agent_workspaces = opts.agent_workspaces.clone();
     let agents = normalize_agent_list(&agent_provider)?;
-    if profile.is_enterprise_safe() && agents.len() > 1 {
+    if agents.len() > 1 {
         for agent in agents {
             if !agent_workspaces
                 .keys()
@@ -1334,11 +1332,9 @@ fn print_setup_usage() {
     println!("  --non-interactive        Write config from flags/defaults without prompting");
     println!("  --output-dir <DIR>       Target directory for aipa.toml and .env (default: .)");
     println!("  --profile <PROFILE>      enterprise_safe | personal");
+    println!("  --agent <AGENTS>         Comma-separated enabled agents (first is default)");
     println!(
-        "  --agent <AGENTS>         copilot | antigravity | copilot,antigravity (first is default)"
-    );
-    println!(
-        "  --agent-workspace <A=P>  Restrict agent A to workspace P (repeatable; required per agent for enterprise_safe multi-agent)"
+        "  --agent-workspace <A=P>  Restrict agent A to workspace P (repeatable; required per agent for multi-agent)"
     );
     println!("  --tracker <TRACKER>      none | jira | local_markdown | notion");
     println!("  --workspace <PATH>       Allowed workspace directory (repeatable)");

@@ -4,9 +4,11 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use axum::{Json, Router, routing::get};
 use http_body_util::BodyExt;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
+use tokio::net::TcpListener;
 use tower::ServiceExt;
 
 use aipa_broker::config::{BrokerConfig, SecurityProfile, is_loopback_bind};
@@ -517,6 +519,28 @@ async fn enterprise_safe_copilot_blocks_local_artifacts_and_hardens_attachment_h
         dir.path().join("audit.jsonl"),
     );
     cfg.agent_provider = "copilot".to_string();
+    let workspace = dir.path().to_string_lossy().into_owned();
+    let sessions = json!({
+        "sessions": [
+            { "id": "sess-1", "workspace": workspace.clone(), "status": "idle" },
+            { "id": "sess-sec-att", "workspace": workspace, "status": "idle" }
+        ]
+    });
+    let bridge = Router::new().route(
+        "/bridge/sessions",
+        get(move || {
+            let sessions = sessions.clone();
+            async move { Json(sessions) }
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind mock bridge");
+    let bridge_addr = listener.local_addr().expect("mock bridge address");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, bridge).await;
+    });
+    cfg.copilot_bridge_url = format!("http://{bridge_addr}");
 
     let app = build_router(Arc::new(AppState::new(cfg)));
 

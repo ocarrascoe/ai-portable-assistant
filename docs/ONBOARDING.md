@@ -67,13 +67,15 @@ Under `enterprise_safe`, external pushes use redacted **Blind Push** payloads (s
 | Option | Values | Notes |
 | :--- | :--- | :--- |
 | `--profile` | `enterprise_safe` (default), `personal` | `enterprise_safe` locks workspaces, blocks Notion/consumer plugins, enforces TLS/loopback, and redacts push alerts. |
-| `--agent` | `copilot` (default), `antigravity`, or `copilot,antigravity` | `copilot` routes through `vscode-aipa-bridge` on `127.0.0.1:8766`. A comma-separated list enables several agents; the first is the default and the app lets you pick one per new chat. |
-| `--agent-workspace` | `<agent>=<path>` (repeatable) | Limits the agent's sessions to these directories inside `--workspace`. Required for every agent when multiple agents use `enterprise_safe`; roots assigned to different agents must not overlap. |
+| `--agent` | Any supported agent or comma-separated list | `copilot` routes through `vscode-aipa-bridge` on `127.0.0.1:8766`. The first agent is the default; the app lets you pick one per new chat. Agent roles are user-configured, not hard-coded. |
+| `--agent-workspace` | `<agent>=<path>` (repeatable) | Limits the agent's sessions to these directories inside `--workspace`. Required for every agent in any multi-agent setup; roots assigned to different agents must not overlap. |
 | `--tracker` | `none` (default), `local_markdown`, `jira`, `notion` | `notion` is rejected under `enterprise_safe`. |
 | `--network-mode` | `loopback` (default), `tailscale`, `lan_tls` | `tailscale` + `--public-host <node>.<tailnet>.ts.net` generates an `https://` MagicDNS URI while binding `127.0.0.1:8765` safely. |
 | `--ntfy-auto` | *(flag)* | Generates a random unguessable `aipa-<uuid>` topic automatically. |
 
-For interactive multi-agent setup, provide each agent's paths when prompted. For non-interactive setup, supply one or more `--agent-workspace` flags per agent. Existing `enterprise_safe` multi-agent configurations must add these assignments before restarting; a missing, empty, nonexistent, or overlapping assignment is rejected. A single-agent setup continues to use its global workspace allowlist.
+For interactive multi-agent setup, provide each agent's paths when prompted. For non-interactive setup, supply one or more `--agent-workspace` flags per agent. Existing multi-agent configurations must add these assignments before restarting; a missing, empty, nonexistent, or overlapping assignment is rejected. Every broker needs at least one global allowed workspace; a single-agent setup uses that list. Tracker dispatch targets only the configured default agent.
+
+`enterprise_safe` rejects the current Claude/Codex/custom CLI adapters until they enforce OS confinement and approval-gated actions. AIPA's per-agent routing controls do not isolate OS processes or prevent manually pasted data from crossing chats. Strong separation requires OS-managed isolation and any required company approval.
 
 These are AIPA access controls, not OS-level isolation or protection against manually pasted data. Company-managed devices, accounts, providers, and data flows require IT approval.
 

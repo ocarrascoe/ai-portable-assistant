@@ -174,23 +174,54 @@ env_path = Path(os.environ["AIPA_ENV_PATH"])
 settings_path = Path(os.environ["AIPA_VSCODE_SETTINGS"])
 
 secret = ""
+default_agent = ""
+enabled_agents = []
 allowed_workspaces_raw = ""
+copilot_workspaces_raw = ""
 for raw_line in env_path.read_text(encoding="utf-8").splitlines():
     line = raw_line.strip()
     if line.startswith("AIPA_COPILOT_BRIDGE_SECRET="):
         rhs = line.split("=", 1)[1].strip()
         parts = shlex.split(rhs)
         secret = parts[0] if parts else rhs.strip("'\"")
+    elif line.startswith("AIPA_AGENT_PROVIDER="):
+        rhs = line.split("=", 1)[1].strip()
+        parts = shlex.split(rhs)
+        default_agent = parts[0] if parts else rhs.strip("'\"")
+    elif line.startswith("AIPA_ENABLED_AGENTS="):
+        rhs = line.split("=", 1)[1].strip()
+        parts = shlex.split(rhs)
+        enabled_agents = (parts[0] if parts else rhs.strip("'\"")).split(",")
     elif line.startswith("AIPA_ALLOWED_WORKSPACES="):
         rhs = line.split("=", 1)[1].strip()
         parts = shlex.split(rhs)
         allowed_workspaces_raw = parts[0] if parts else rhs.strip("'\"")
+    elif line.startswith("AIPA_AGENT_WORKSPACES_COPILOT="):
+        rhs = line.split("=", 1)[1].strip()
+        parts = shlex.split(rhs)
+        copilot_workspaces_raw = parts[0] if parts else rhs.strip("'\"")
 
 if not secret:
     print("[WARN] AIPA_COPILOT_BRIDGE_SECRET is empty in .env; skipped settings.json update.")
     sys.exit(0)
 
-allowed_workspaces = [w.strip() for w in allowed_workspaces_raw.split(os.pathsep) if w.strip()]
+configured_agents = {
+    "copilot" if item.strip().lower() == "github-copilot" else item.strip().lower()
+    for item in enabled_agents
+    if item.strip()
+}
+default_agent = default_agent.strip().lower()
+configured_agents.add("copilot" if default_agent == "github-copilot" else default_agent)
+if "copilot" not in configured_agents:
+    print("[INFO] Copilot is not enabled in this broker configuration; skipped bridge settings.")
+    sys.exit(0)
+
+if len(configured_agents) > 1 and not copilot_workspaces_raw:
+    print("[ERROR] Multi-agent setup requires AIPA_AGENT_WORKSPACES_COPILOT; refusing to use global workspaces.")
+    sys.exit(1)
+
+workspace_source = copilot_workspaces_raw or allowed_workspaces_raw
+allowed_workspaces = [w.strip() for w in workspace_source.split(os.pathsep) if w.strip()]
 
 data = {}
 if settings_path.exists():

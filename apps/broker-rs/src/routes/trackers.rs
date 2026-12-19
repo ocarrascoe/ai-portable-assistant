@@ -13,9 +13,10 @@ use crate::AppState;
 use crate::providers::agent::CreateSessionRequest;
 use crate::providers::tracker::{TrackerItem, validate_tracker_item_id};
 use crate::routes::agents::{
-    emit_state_event, extract_device_id, record_audit, resolve_agent_workspace,
+    emit_state_event, extract_device_id, record_audit, require_visible_session,
+    resolve_agent_workspace,
 };
-use crate::security::{SecurityError, resolve_safe_workspace};
+use crate::security::SecurityError;
 
 #[derive(Debug, Serialize)]
 struct TrackerItemsResponse {
@@ -104,24 +105,67 @@ async fn dispatch_item_handler(
         .filter(|s| !s.is_empty())
         .map(ToString::to_string);
 
-    let safe_workspace = if let Some(raw_ws) = payload.workspace.as_ref() {
-        match resolve_safe_workspace(&state.config.allowed_workspaces, raw_ws) {
-            Ok(path) => Some(path),
-            Err(err) => {
-                record_audit(&state, &device_id, "workspace_access", "denied");
-                return err.into_response();
+    let target_session = if let Some(sid) = session_id.as_deref() {
+        match require_visible_session(&state, sid).await {
+            Ok(session) => Some(session),
+            Err(response) => {
+                record_audit(&state, &device_id, "tracker_dispatch", "denied");
+                return response;
             }
         }
-    } else if session_id.is_none() {
-        let Some(default_ws) = state.config.allowed_workspaces.first() else {
+    } else {
+        None
+    };
+
+    let target_agent = if let Some(session) = target_session.as_ref() {
+        crate::config::normalize_agent_id(&session.provider)
+    } else if let Some(raw) = payload.agent.as_deref() {
+        match crate::config::normalize_agent_id(raw)
+            .filter(|agent| state.config.is_agent_enabled(agent))
+        {
+            Some(agent) => Some(agent),
+            None => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({
+                        "error": "bad_request",
+                        "message": format!("agent '{raw}' is not enabled on this broker"),
+                    })),
+                )
+                    .into_response();
+            }
+        }
+    } else {
+        Some(state.config.default_agent_id())
+    };
+    if target_agent != Some(state.config.default_agent_id()) {
+        record_audit(&state, &device_id, "tracker_dispatch", "agent_scope_denied");
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "error": "forbidden",
+                "message": "tracker items may only be dispatched to the broker's configured default agent",
+            })),
+        )
+            .into_response();
+    }
+
+    let new_session_target = if target_session.is_none() {
+        let Some(default_ws) = state
+            .config
+            .agent_workspace_allowlist(state.config.default_agent_id())
+            .and_then(|roots| roots.first())
+            .or_else(|| state.config.allowed_workspaces.first())
+        else {
             record_audit(&state, &device_id, "workspace_access", "denied");
             return SecurityError::NoAllowedWorkspaces.into_response();
         };
-        match resolve_safe_workspace(&state.config.allowed_workspaces, default_ws) {
-            Ok(path) => Some(path),
-            Err(err) => {
+        let requested_ws = payload.workspace.as_ref().unwrap_or(default_ws);
+        match resolve_agent_workspace(&state, Some(state.config.default_agent_id()), requested_ws) {
+            Ok(resolved) => Some(resolved),
+            Err(response) => {
                 record_audit(&state, &device_id, "workspace_access", "denied");
-                return err.into_response();
+                return response;
             }
         }
     } else {
@@ -141,7 +185,8 @@ async fn dispatch_item_handler(
         }
     };
 
-    if let Some(sid) = session_id {
+    if let Some(session) = target_session {
+        let sid = session.id;
         match state.agent_provider.send_message(&sid, prompt).await {
             Ok(mut res) => {
                 state
@@ -173,15 +218,19 @@ async fn dispatch_item_handler(
             }
         }
     } else {
-        let requested_ws = safe_workspace.unwrap_or_default();
-        let (agent, workspace) =
-            match resolve_agent_workspace(&state, payload.agent.as_deref(), &requested_ws) {
-                Ok(resolved) => resolved,
-                Err(response) => {
-                    record_audit(&state, &device_id, "workspace_access", "denied");
-                    return response;
-                }
-            };
+        let (agent, workspace) = match new_session_target {
+            Some(target) => target,
+            None => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({
+                        "error": "bad_request",
+                        "message": "a new tracker session requires a workspace",
+                    })),
+                )
+                    .into_response();
+            }
+        };
         let req = CreateSessionRequest {
             workspace,
             title: Some(format!("Task {id}")),
