@@ -15,7 +15,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 use crate::notification_history::NotificationDispatch;
-use crate::notifications::NotificationKind;
+use crate::notifications::{NotificationKind, send_ntfy_notification};
+use crate::providers::agent::{AgentSession, SessionStatus};
 use crate::routes::agents::{extract_device_id, record_audit};
 
 #[derive(Debug, Deserialize)]
@@ -193,13 +194,52 @@ async fn test_push_handler(State(state): State<Arc<AppState>>, headers: HeaderMa
         )
         .await;
 
-    let recipients = expo_recipients + usize::from(ntfy_configured);
+    let mut ntfy_sent = false;
+    let mut ntfy_error: Option<String> = None;
+    if ntfy_configured {
+        let probe_session = AgentSession {
+            id: "test".to_string(),
+            title: "Prueba remota AIPA".to_string(),
+            workspace: std::path::PathBuf::from("Sistema"),
+            status: SessionStatus::Idle,
+            provider: state.config.agent_provider.clone(),
+            pending_interactions: Vec::new(),
+            updated_at: chrono::Utc::now().to_rfc3339(),
+            is_subagent: false,
+            parent_session_id: None,
+            step_count: 0,
+            model: None,
+            preview: None,
+            pinned: false,
+            archived: false,
+        };
+        match send_ntfy_notification(
+            &client,
+            &state.config,
+            &probe_session,
+            NotificationKind::Completion,
+            "Sistema de notificaciones en tiempo real activo.",
+        )
+        .await
+        {
+            Ok(()) => {
+                ntfy_sent = true;
+            }
+            Err(err) => {
+                ntfy_error = Some(err.to_string());
+            }
+        }
+    }
+
+    let recipients = expo_recipients + usize::from(ntfy_sent);
     record_audit(&state, &device_id, "push_test", "dispatched");
     (
         StatusCode::OK,
         Json(serde_json::json!({
             "status": "dispatched",
             "recipients": recipients,
+            "ntfy_sent": ntfy_sent,
+            "ntfy_error": ntfy_error,
         })),
     )
         .into_response()

@@ -383,6 +383,9 @@ export function createProfileStore(
           currentActive === id ? (nextProfiles[0]?.id ?? null) : currentActive;
         set({ profiles: nextProfiles, activeProfileId: nextActive });
         persistSnapshot();
+        void import('../services/approvalSigner')
+          .then(({ clearProfileApprovalIdentity }) => clearProfileApprovalIdentity(id))
+          .catch(() => {});
       },
 
       saveVerifiedProfile: (profile) => {

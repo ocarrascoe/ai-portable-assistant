@@ -409,6 +409,25 @@ impl ApprovalAuthority {
     }
 }
 
+/// Remove a registered device's Ed25519 approval key from `approved_devices.json`.
+///
+/// Returns `Ok(true)` if the device existed and was removed, `Ok(false)` if not found.
+pub fn revoke_device_on_disk(state_dir: &Path, device_id: &str) -> Result<bool, ApprovalAuthError> {
+    let clean_id = device_id.trim();
+    if clean_id.is_empty() {
+        return Err(ApprovalAuthError::InvalidPublicKey(
+            "device_id cannot be empty".to_string(),
+        ));
+    }
+    let devices_path = state_dir.join("approved_devices.json");
+    let mut devices = load_devices_from_disk(&devices_path);
+    let removed = devices.remove(clean_id).is_some();
+    if removed {
+        save_devices_to_disk(&devices_path, &devices)?;
+    }
+    Ok(removed)
+}
+
 fn load_consumed_pairing_state(path: &Path) -> ConsumedPairingState {
     let Ok(raw) = fs::read_to_string(path) else {
         return ConsumedPairingState::default();
@@ -472,4 +491,27 @@ fn save_devices_to_disk(
     #[cfg(unix)]
     fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ring::signature::{Ed25519KeyPair, KeyPair as _};
+    use tempfile::TempDir;
+
+    #[tokio::test]
+    async fn revoke_device_removes_persisted_key() {
+        let dir = TempDir::new().expect("tempdir");
+        let auth = ApprovalAuthority::new(dir.path());
+        let rng = SystemRandom::new();
+        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).expect("keygen");
+        let kp = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).expect("parse");
+        let pub_b64 = BASE64_STANDARD.encode(kp.public_key().as_ref());
+
+        auth.register_device("work-iphone", &pub_b64, None, false)
+            .await
+            .expect("register");
+        assert!(revoke_device_on_disk(dir.path(), "work-iphone").expect("revoke existing"));
+        assert!(!revoke_device_on_disk(dir.path(), "work-iphone").expect("revoke missing"));
+    }
 }

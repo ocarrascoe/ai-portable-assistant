@@ -25,6 +25,36 @@ async fn main() {
             }
             return;
         }
+        Some("revoke-device") => {
+            let Some(device_id) = args.get(2).map(String::as_str) else {
+                eprintln!("usage: aipa-broker revoke-device <device_id>");
+                process::exit(1);
+            };
+            let config = match BrokerConfig::load_default() {
+                Ok(cfg) => cfg,
+                Err(err) => {
+                    eprintln!("configuration error: {err}");
+                    process::exit(1);
+                }
+            };
+            let state_dir = config
+                .audit_log_path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| std::path::Path::new("."));
+            match aipa_broker::approval_auth::revoke_device_on_disk(state_dir, device_id) {
+                Ok(true) => println!("revoked device '{device_id}'"),
+                Ok(false) => {
+                    eprintln!("device '{device_id}' not found");
+                    process::exit(1);
+                }
+                Err(err) => {
+                    eprintln!("failed to revoke device: {err}");
+                    process::exit(1);
+                }
+            }
+            return;
+        }
         Some("--help" | "-h" | "help") => {
             print_usage();
             return;
@@ -158,9 +188,10 @@ async fn run_server() {
 fn print_usage() {
     println!("aipa-broker - Enterprise-safe companion broker");
     println!("Usage:");
-    println!("  aipa-broker [serve]          Start the HTTP/SSE broker daemon");
-    println!("  aipa-broker setup [OPTIONS]  Run deterministic zero-agent setup wizard");
-    println!("  aipa-broker --help           Show this help message");
+    println!("  aipa-broker [serve]              Start the HTTP/SSE broker daemon");
+    println!("  aipa-broker setup [OPTIONS]      Run deterministic zero-agent setup wizard");
+    println!("  aipa-broker revoke-device <id>   Revoke a paired device Ed25519 approval key");
+    println!("  aipa-broker --help               Show this help message");
 }
 
 fn init_tracing() {
