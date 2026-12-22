@@ -9,6 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   createAipaClient,
@@ -35,7 +36,12 @@ import {
   CREATE_ANCHOR_SENTINEL,
   OnboardingStepAnchorAndNext,
 } from './OnboardingStepAnchorAndNext';
-import { AGENT_PROVIDER_OPTIONS, getAgentProviderOption } from './providerCatalog';
+import { CopyCommandCard } from './CopyCommandCard';
+import {
+  AGENT_PROVIDER_OPTIONS,
+  buildPairingAssistantPrompt,
+  getAgentProviderOption,
+} from './providerCatalog';
 
 interface OnboardingWizardModalProps {
   visible: boolean;
@@ -67,7 +73,6 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
   const [step, setStep] = useState<WizardStep>(1);
   const [assistantName, setAssistantName] = useState('AIPA');
   const [targetDevices, setTargetDevices] = useState<TargetDevice[]>([...DEFAULT_TARGET_DEVICES]);
-  const [label, setLabel] = useState('Mi Asistente');
   const [profile, setProfile] = useState<SecurityProfile>('enterprise_safe');
   const [agentProvider, setAgentProvider] = useState<AgentProvider>('copilot');
   const [trackerProvider, setTrackerProvider] = useState<TrackerProvider>('jira');
@@ -101,7 +106,6 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
       setStep(1);
       setAssistantName('AIPA');
       setTargetDevices([...DEFAULT_TARGET_DEVICES]);
-      setLabel('Mi Asistente');
       setProfile('enterprise_safe');
       setAgentProvider('copilot');
       setTrackerProvider('jira');
@@ -186,7 +190,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
     const initialAnchor =
       anchorSessionId && anchorSessionId !== CREATE_ANCHOR_SENTINEL ? anchorSessionId : null;
     const candidate: CandidateProfileInput = {
-      label: label.trim() || (profile === 'enterprise_safe' ? 'Trabajo' : 'Personal'),
+      label: profile === 'enterprise_safe' ? 'Trabajo' : 'Personal',
       assistantName: assistantName.trim() || 'AIPA',
       targetDevices,
       brokerUrl,
@@ -320,7 +324,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
                 1. Tu Asistente y Perfil
               </Text>
               <Text style={[styles.stepHint, { color: theme.colors.textSecondary }]}>
-                Ponle nombre a tu asistente y elige el nivel de seguridad. Empresa Seguro bloquea integraciones personales.
+                Ponle nombre a tu asistente (solo lo pedimos una vez) y elige el nivel de seguridad. Empresa Seguro bloquea integraciones personales.
               </Text>
 
               <Text style={[styles.inputLabel, { color: theme.colors.textSecondary }]}>
@@ -424,7 +428,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
                 2. Agente de Codigo
               </Text>
               <Text style={[styles.stepHint, { color: theme.colors.textSecondary }]}>
-                Selecciona el proveedor configurado en tu broker Rust.
+                Elige el proveedor de esta conexion. Puedes usar GitHub Copilot y Antigravity a la vez anadiendo un perfil por entorno; la conversacion ancla se elige aparte en el Paso 5.
               </Text>
 
               {AGENT_PROVIDER_OPTIONS.map((option) => (
@@ -437,9 +441,22 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
                   onPress={() => setAgentProvider(option.id)}
                 />
               ))}
-              <Text style={[styles.stepHint, { color: theme.colors.textMuted }]}>
-                {getAgentProviderOption(agentProvider).setupHint}
-              </Text>
+              <CopyCommandCard
+                theme={theme}
+                label={`Comando para ${getAgentProviderOption(agentProvider).title}`}
+                value={getAgentProviderOption(agentProvider).setupCommand}
+                helper={getAgentProviderOption(agentProvider).setupHint}
+              />
+              <CopyCommandCard
+                theme={theme}
+                label="Prompt listo para pegar en tu agente"
+                value={buildPairingAssistantPrompt({
+                  assistantName,
+                  agentProvider,
+                  profile,
+                })}
+                helper="Si ya tienes Antigravity o Copilot abierto, pegale este mensaje para que deje el broker y el URI listos."
+              />
             </View>
           ) : null}
 
@@ -491,11 +508,11 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
                 4. Vinculacion y Prueba en Vivo
               </Text>
               <Text style={[styles.stepHint, { color: theme.colors.textSecondary }]}>
-                Pega el URI generado por `aipa-setup` o introduce URL y token manualmente.
+                Pega el URI generado por `aipa-broker setup` o pidele a tu agente que lo prepare y lo copie al portapapeles.
               </Text>
 
               <Text style={[styles.inputLabel, { color: theme.colors.textSecondary }]}>
-                Pegar URI aipa://pair (opcional)
+                Pegar URI aipa://pair
               </Text>
               <View style={styles.uriRow}>
                 <TextInput
@@ -516,6 +533,26 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
                   ]}
                 />
                 <Pressable
+                  onPress={() => {
+                    void Clipboard.getStringAsync().then((text) => {
+                      if (text?.trim()) {
+                        applyUri(text.trim());
+                      }
+                    });
+                  }}
+                  style={[
+                    styles.parseBtn,
+                    {
+                      backgroundColor: theme.colors.bgCard,
+                      borderColor: theme.colors.borderSubtle,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.parseBtnText, { color: theme.colors.textPrimary }]}>
+                    Pegar
+                  </Text>
+                </Pressable>
+                <Pressable
                   onPress={() => applyUri(pairingUri)}
                   style={[
                     styles.parseBtn,
@@ -531,22 +568,17 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
                 </Pressable>
               </View>
 
-              <Text style={[styles.inputLabel, { color: theme.colors.textSecondary }]}>
-                Nombre del perfil
-              </Text>
-              <TextInput
-                value={label}
-                onChangeText={setLabel}
-                placeholder="Ej. Mac Trabajo"
-                placeholderTextColor={theme.colors.textMuted}
-                style={[
-                  styles.input,
-                  {
-                    backgroundColor: theme.colors.bgCard,
-                    borderColor: theme.colors.borderSubtle,
-                    color: theme.colors.textPrimary,
-                  },
-                ]}
+              <CopyCommandCard
+                theme={theme}
+                label="1. Exponer broker por HTTPS privado (Mac)"
+                value="tailscale serve --bg http://127.0.0.1:8765"
+                helper="Si ya usas Tailscale, esto evita errores de transporte HTTP sin cifrar."
+              />
+              <CopyCommandCard
+                theme={theme}
+                label="2. Copiar URI de vinculacion (Mac)"
+                value="cat ~/.aipa/pairing.uri | pbcopy"
+                helper="Ejecutalo en la terminal de tu Mac y luego pulsa Pegar arriba."
               />
 
               <Text style={[styles.inputLabel, { color: theme.colors.textSecondary }]}>
@@ -555,7 +587,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
               <TextInput
                 value={brokerUrl}
                 onChangeText={setBrokerUrl}
-                placeholder="https://192.168.1.50:8765"
+                placeholder="https://tu-mac.ts.net"
                 placeholderTextColor={theme.colors.textMuted}
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -591,89 +623,16 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
                 ]}
               />
 
-              <View style={styles.anchorHeaderRow}>
-                <Text style={[styles.inputLabel, { color: theme.colors.textSecondary }]}>
-                  Chat principal (opcional)
-                </Text>
-                <Pressable
-                  onPress={() => void loadAnchorCandidates(brokerUrl, token)}
-                  disabled={loadingAnchors || !brokerUrl.trim() || !token.trim()}
-                  style={[
-                    styles.detectBtn,
-                    {
-                      backgroundColor: theme.colors.accentPrimarySoft,
-                      borderColor: theme.colors.accentPrimaryBorder,
-                      opacity: loadingAnchors || !brokerUrl.trim() || !token.trim() ? 0.55 : 1,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.detectBtnText, { color: theme.colors.accentPrimary }]}>
-                    {loadingAnchors ? 'Buscando...' : 'Detectar sesiones'}
-                  </Text>
-                </Pressable>
-              </View>
-
-              {anchorCandidates.length > 0 ? (
-                <View style={styles.anchorList}>
-                  {anchorCandidates.map((item) => {
-                    const selected = anchorSessionId === item.id;
-                    return (
-                      <Pressable
-                        key={item.id}
-                        onPress={() => setAnchorSessionId(item.id)}
-                        style={[
-                          styles.anchorItem,
-                          {
-                            backgroundColor: selected
-                              ? theme.colors.activeChipBg
-                              : theme.colors.bgCard,
-                            borderColor: selected
-                              ? theme.colors.activeChipBorder
-                              : theme.colors.borderSubtle,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.anchorTitle,
-                            {
-                              color: selected
-                                ? theme.colors.activeChipText
-                                : theme.colors.textPrimary,
-                            },
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {item.title}
-                        </Text>
-                        <Text
-                          style={[
-                            styles.anchorSub,
-                            {
-                              color: selected
-                                ? theme.colors.activeChipText
-                                : theme.colors.textSecondary,
-                            },
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {item.workspace.split('/').pop()}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              ) : (
-                <Text style={[styles.stepHint, { color: theme.colors.textMuted }]}>
-                  Opcional: podras personalizar modulos, visibilidad publica/privada y primer chat al continuar.
-                </Text>
-              )}
+              <Text style={[styles.stepHint, { color: theme.colors.textMuted }]}>
+                Perfil: {assistantName.trim() || 'AIPA'} · {profile === 'enterprise_safe' ? 'Trabajo' : 'Personal'}. Al conectar, elegiras tu conversacion ancla y podras anadir otro proveedor (Copilot o Antigravity) despues.
+              </Text>
             </View>
           ) : null}
 
           {step === 5 ? (
             <OnboardingStepAnchorAndNext
               theme={theme}
+              assistantName={assistantName.trim() || 'AIPA'}
               profile={profile}
               anchorSessionId={anchorSessionId}
               onSelectAnchor={setAnchorSessionId}

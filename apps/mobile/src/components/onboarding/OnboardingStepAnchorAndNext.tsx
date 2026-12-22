@@ -7,11 +7,14 @@ import {
   type VisibilityScope,
 } from '../../extensions/registry';
 import type { AppTheme } from '../../theme/themes';
+import { CopyCommandCard } from './CopyCommandCard';
+import { buildRebrandCommand } from './providerCatalog';
 
 export const CREATE_ANCHOR_SENTINEL = '__create_new_anchor__';
 
 interface Props {
   theme: AppTheme;
+  assistantName: string;
   profile: SecurityProfile;
   anchorSessionId: string | null;
   onSelectAnchor: (sessionId: string | null) => void;
@@ -35,6 +38,7 @@ interface Props {
 
 export const OnboardingStepAnchorAndNext: React.FC<Props> = ({
   theme,
+  assistantName,
   profile,
   anchorSessionId,
   onSelectAnchor,
@@ -260,7 +264,7 @@ export const OnboardingStepAnchorAndNext: React.FC<Props> = ({
 
       <View style={s.rowBetween}>
         <Text style={[s.label, { color: theme.colors.textSecondary }]}>
-          Chat principal (opcional, para voz rapida)
+          Conversacion ancla (chat por defecto para voz y despacho)
         </Text>
         <Pressable
           onPress={onRefreshAnchors}
@@ -279,6 +283,9 @@ export const OnboardingStepAnchorAndNext: React.FC<Props> = ({
           </Text>
         </Pressable>
       </View>
+      <Text style={[s.stepHint, { color: theme.colors.textMuted }]}>
+        Puedes tener Copilot y Antigravity conectados a la vez; el ancla solo define a que chat llegan los mensajes rapidos por defecto.
+      </Text>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipsRow}>
         <Pressable
@@ -380,6 +387,13 @@ export const OnboardingStepAnchorAndNext: React.FC<Props> = ({
           />
         </View>
       ) : null}
+
+      <CopyCommandCard
+        theme={theme}
+        label={`Recompilar app nativa como "${assistantName}" (opcional)`}
+        value={buildRebrandCommand(assistantName)}
+        helper={`"${assistantName}" ya se mostrara dentro de la app. Ejecuta este comando solo si tambien quieres cambiar el nombre en la pantalla de inicio de iOS.`}
+      />
     </View>
   );
 };
