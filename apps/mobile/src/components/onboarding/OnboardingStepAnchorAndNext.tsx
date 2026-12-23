@@ -207,6 +207,13 @@ export const OnboardingStepAnchorAndNext: React.FC<Props> = ({
 
       <CopyCommandCard
         theme={theme}
+        label="Notificaciones push en iPhone (app ntfy)"
+        value="grep '^AIPA_NTFY_TOPIC=' ~/.aipa/.env"
+        helper="Instala la app gratuita ntfy en tu iPhone y suscribete a ese topic para recibir avisos en segundo plano (sin cuenta Apple de pago)."
+      />
+
+      <CopyCommandCard
+        theme={theme}
         label={`Recompilar app nativa como "${assistantName}" (opcional)`}
         value={buildRebrandCommand(assistantName)}
       />
