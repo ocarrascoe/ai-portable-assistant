@@ -23,10 +23,32 @@ export const DEFAULT_QUICK_PROMPTS: QuickPromptChip[] = [
     mode: 'send',
   },
   {
-    id: 'qp-fix',
-    label: 'Revisa errores',
-    prompt: 'Revisa los errores recientes y propon la correccion minima segura.',
+    id: 'qp-pr-comments',
+    label: 'Revisar PR',
+    prompt:
+      'Revisa los comentarios del PR actual, aplica el fix para cada comentario, responde explicando el cambio aplicado y haz push cuando pasen los tests.',
     mode: 'insert',
+  },
+  {
+    id: 'qp-jira-split',
+    label: 'Jira a Notion',
+    prompt:
+      'Toma la tarjeta actual de Jira, desglosala en subtareas atomicas en Notion y propone empezar por la primera.',
+    mode: 'insert',
+  },
+  {
+    id: 'qp-jira-done',
+    label: 'Jira a Done',
+    prompt:
+      'Verifica que los tests pasen, resume los cambios y mueve la tarjeta de Jira correspondiente a Done.',
+    mode: 'insert',
+  },
+  {
+    id: 'qp-audit',
+    label: 'Auditar diff',
+    prompt:
+      'Revisa el diff actual en busca de bugs, huecos de seguridad o duplicaciones antes de hacer commit.',
+    mode: 'send',
   },
   {
     id: 'qp-sync',
