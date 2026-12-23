@@ -17,6 +17,7 @@ const COMPLETION_TRANSCRIPT_LIMIT: usize = 4;
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct TrackedSession {
     status: SessionStatus,
+    step_count: u64,
     pending_ids: Vec<String>,
 }
 
@@ -38,6 +39,7 @@ impl WatcherTracker {
             session.id.clone(),
             TrackedSession {
                 status: session.status,
+                step_count: session.step_count,
                 pending_ids,
             },
         );
@@ -135,7 +137,9 @@ async fn process_session_update(
     let previous = tracker.sessions.get(&session.id).cloned();
     let prev_status = previous.as_ref().map(|entry| entry.status);
     let changed = previous.as_ref().is_none_or(|entry| {
-        entry.status != session.status || entry.pending_ids != current_pending_ids
+        entry.status != session.status
+            || entry.step_count != session.step_count
+            || entry.pending_ids != current_pending_ids
     });
 
     let mut completion_detail: Option<String> = None;
@@ -231,6 +235,7 @@ async fn process_session_update(
         session.id.clone(),
         TrackedSession {
             status: session.status,
+            step_count: session.step_count,
             pending_ids: current_pending_ids,
         },
     );

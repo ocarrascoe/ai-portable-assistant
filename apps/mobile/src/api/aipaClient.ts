@@ -888,9 +888,26 @@ export function createAipaClient(
         onError?.(new AipaApiError(transportCheck.error, 0, 'insecure_transport'));
         return () => {};
       }
-      const controller = new AbortController();
+      let activeController: { current: AbortController | null } = { current: null };
       let activeXhr: XMLHttpRequest | null = null;
+      let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+      let retryDelayMs = 1500;
       let cancelled = false;
+
+      const handleEvent = (event: StateStreamEvent) => {
+        retryDelayMs = 1500;
+        onEvent(event);
+      };
+
+      const scheduleReconnect = (starter: () => void) => {
+        if (cancelled || reconnectTimer !== null) return;
+        const waitMs = retryDelayMs;
+        retryDelayMs = Math.min(retryDelayMs * 2, 10_000);
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null;
+          if (!cancelled) starter();
+        }, waitMs);
+      };
 
       const startXhrStream = () => {
         if (cancelled || typeof XMLHttpRequest === 'undefined') {
@@ -918,7 +935,7 @@ export function createAipaClient(
           if (text.length <= lastOffset) return;
           const chunk = text.slice(lastOffset);
           lastOffset = text.length;
-          buffer = consumeSseBuffer(buffer + chunk, onEvent);
+          buffer = consumeSseBuffer(buffer + chunk, handleEvent);
         };
 
         xhr.onprogress = flushIncremental;
@@ -926,19 +943,27 @@ export function createAipaClient(
           if (cancelled) return;
           if (xhr.readyState === 3 || xhr.readyState === 4) {
             flushIncremental();
-            if (xhr.readyState === 4 && xhr.status >= 400 && onError) {
-              onError(new AipaApiError(`SSE stream failed (${xhr.status})`, xhr.status));
+            if (xhr.readyState === 4) {
+              if (xhr.status >= 400 && onError) {
+                onError(new AipaApiError(`SSE stream failed (${xhr.status})`, xhr.status));
+              }
+              scheduleReconnect(startXhrStream);
             }
           }
         };
         xhr.onerror = () => {
-          if (cancelled || !onError) return;
-          onError(new AipaApiError('SSE connection error', xhr.status || 0));
+          if (cancelled) return;
+          if (onError) {
+            onError(new AipaApiError('SSE connection error', xhr.status || 0));
+          }
+          scheduleReconnect(startXhrStream);
         };
         xhr.send();
       };
 
       const runFetchStream = async () => {
+        const controller = new AbortController();
+        activeController.current = controller;
         try {
           const response = await fetch(`${baseUrl}/v1/state/stream`, {
             method: 'GET',
@@ -971,16 +996,24 @@ export function createAipaClient(
           while (!cancelled && !controller.signal.aborted) {
             const { value, done } = await reader.read();
             if (done) break;
-            buffer = consumeSseBuffer(buffer + decoder.decode(value, { stream: true }), onEvent);
+            buffer = consumeSseBuffer(buffer + decoder.decode(value, { stream: true }), handleEvent);
           }
           if (!cancelled && buffer.trim().length > 0) {
-            consumeSseBuffer(`${buffer}\n\n`, onEvent);
+            consumeSseBuffer(`${buffer}\n\n`, handleEvent);
+          }
+          if (!cancelled) {
+            scheduleReconnect(() => {
+              void runFetchStream();
+            });
           }
         } catch (err) {
           if (cancelled || controller.signal.aborted) return;
           if (onError) {
             onError(err instanceof Error ? err : new Error(String(err)));
           }
+          scheduleReconnect(() => {
+            void runFetchStream();
+          });
         }
       };
 
@@ -995,7 +1028,14 @@ export function createAipaClient(
 
       return () => {
         cancelled = true;
-        controller.abort();
+        if (reconnectTimer !== null) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = null;
+        }
+        if (activeController.current) {
+          activeController.current.abort();
+          activeController.current = null;
+        }
         if (activeXhr) {
           activeXhr.abort();
           activeXhr = null;

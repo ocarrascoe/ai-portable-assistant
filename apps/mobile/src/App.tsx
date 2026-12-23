@@ -109,6 +109,7 @@ const AipaMainScreen: React.FC = () => {
   const togglePinSession = useProfileStore((s) => s.togglePinSession);
   const removeProfile = useProfileStore((s) => s.removeProfile);
   const setThemeId = useProfileStore((s) => s.setThemeId);
+  const appActive = useProfileStore((s) => s.isAppActive);
   const setAppActive = useProfileStore((s) => s.setAppActive);
   const setHasActiveAgents = useProfileStore((s) => s.setHasActiveAgents);
 
@@ -449,18 +450,35 @@ const AipaMainScreen: React.FC = () => {
   }, [client, loadTranscriptFor, syncWatchContext, transcriptOpen, anchorSessionId, pinnedSessionIds]);
 
   useEffect(() => {
-    if (!client) return;
+    if (!client || !appActive) return;
     void refreshBrokerData();
     const unsubscribe = client.subscribeStateStream(
       () => {
         void refreshBrokerData();
       },
       () => {
-        // Keep last valid state on transient SSE disconnects.
+        // Auto-reconnect handles transient SSE disconnects; polling safety net covers the gap.
       },
     );
     return unsubscribe;
-  }, [client, refreshBrokerData]);
+  }, [client, appActive, refreshBrokerData]);
+
+  const hasLiveWork = useMemo(
+    () =>
+      sessions.some(
+        (s) => s.status === 'running' || s.status === 'waiting' || s.pending_interactions.length > 0,
+      ),
+    [sessions],
+  );
+
+  useEffect(() => {
+    if (!client || !appActive) return;
+    const intervalMs = transcriptOpen || hasLiveWork ? 3000 : 15000;
+    const timer = setInterval(() => {
+      void refreshBrokerData();
+    }, intervalMs);
+    return () => clearInterval(timer);
+  }, [client, appActive, transcriptOpen, hasLiveWork, refreshBrokerData]);
 
   useEffect(() => {
     if (!client || !selectedSessionId || !transcriptOpen) return;
