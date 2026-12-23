@@ -189,10 +189,11 @@ if [[ -n "${FIRST_CONNECTED_UDID:-}" ]]; then
   BUILD_DEST="id=$FIRST_CONNECTED_UDID"
 fi
 
-echo "[AIPA Deploy] Compilando AIPortableAssistant ($CONFIGURATION, embed AipaWatch, dest=$BUILD_DEST)..."
+APP_SCHEME="$(basename "$WORKSPACE" .xcworkspace)"
+echo "[AIPA Deploy] Compilando $APP_SCHEME ($CONFIGURATION, embed AipaWatch, dest=$BUILD_DEST)..."
 xcodebuild \
   -workspace "$WORKSPACE" \
-  -scheme "AIPortableAssistant" \
+  -scheme "$APP_SCHEME" \
   -configuration "$CONFIGURATION" \
   -destination "$BUILD_DEST" \
   -derivedDataPath "$DERIVED_DIR" \
@@ -200,7 +201,7 @@ xcodebuild \
   ${TEAM_ARG[@]+"${TEAM_ARG[@]}"} \
   build
 
-APP_PATH="$DERIVED_DIR/Build/Products/${CONFIGURATION}-iphoneos/AIPortableAssistant.app"
+APP_PATH="$DERIVED_DIR/Build/Products/${CONFIGURATION}-iphoneos/${APP_SCHEME}.app"
 WATCH_APP_PATH="$DERIVED_DIR/Build/Products/${CONFIGURATION}-watchos/AipaWatch.app"
 if [[ ! -d "$APP_PATH" ]]; then
   echo "[AIPA Deploy] Error: no se encontro el bundle compilado en $APP_PATH"

@@ -219,9 +219,21 @@ const AipaMainScreen: React.FC = () => {
 
   useEffect(() => {
     const handleUrl = (url: string | null | undefined) => {
-      if (!url || !url.startsWith('aipa://pair')) return;
-      setPendingPairUri(url);
-      setWizardVisible(true);
+      if (!url) return;
+      if (url.startsWith('aipa://pair')) {
+        setPendingPairUri(url);
+        setWizardVisible(true);
+        return;
+      }
+      if (url.startsWith('aipa://session/')) {
+        const rawId = url.slice('aipa://session/'.length).split(/[?#]/)[0] ?? '';
+        const sessionId = decodeURIComponent(rawId).trim();
+        if (sessionId) {
+          selectedSessionIdRef.current = sessionId;
+          setSelectedSessionId(sessionId);
+          setTranscriptOpen(true);
+        }
+      }
     };
 
     void Linking.getInitialURL().then(handleUrl);
