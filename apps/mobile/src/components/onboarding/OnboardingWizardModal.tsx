@@ -19,11 +19,7 @@ import {
   type TrackerProvider,
   type WorkspaceEntry,
 } from '../../api/aipaClient';
-import {
-  buildCustomizationPrompt,
-  type RepoWorkflowMode,
-  type VisibilityScope,
-} from '../../extensions/registry';
+import { buildCustomizationPrompt } from '../../extensions/registry';
 import {
   DEFAULT_TARGET_DEVICES,
   parseAipaPairingUri,
@@ -32,11 +28,11 @@ import {
   type TargetDevice,
 } from '../../store/useProfileStore';
 import type { AppTheme } from '../../theme/themes';
+import { CopyCommandCard } from './CopyCommandCard';
 import {
   CREATE_ANCHOR_SENTINEL,
   OnboardingStepAnchorAndNext,
 } from './OnboardingStepAnchorAndNext';
-import { CopyCommandCard } from './CopyCommandCard';
 import {
   AGENT_PROVIDER_OPTIONS,
   buildPairingAssistantPrompt,
@@ -53,7 +49,7 @@ interface OnboardingWizardModalProps {
   onOpenSession?: (session: AgentSession) => void;
 }
 
-type WizardStep = 1 | 2 | 3 | 4 | 5;
+type WizardStep = 1 | 2 | 3;
 
 export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
   visible,
@@ -75,21 +71,18 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
   const [targetDevices, setTargetDevices] = useState<TargetDevice[]>([...DEFAULT_TARGET_DEVICES]);
   const [profile, setProfile] = useState<SecurityProfile>('enterprise_safe');
   const [agentProvider, setAgentProvider] = useState<AgentProvider>('copilot');
-  const [trackerProvider, setTrackerProvider] = useState<TrackerProvider>('jira');
+  const [trackerProvider, setTrackerProvider] = useState<TrackerProvider>('none');
   const [pairingUri, setPairingUri] = useState('');
   const [brokerUrl, setBrokerUrl] = useState('');
   const [token, setToken] = useState('');
   const [pairingCode, setPairingCode] = useState<string | undefined>(undefined);
+  const [showSetupGuide, setShowSetupGuide] = useState(false);
   const [pairedProfileId, setPairedProfileId] = useState<string | null>(null);
   const [anchorSessionId, setAnchorSessionId] = useState<string | null>(null);
   const [anchorCandidates, setAnchorCandidates] = useState<AgentSession[]>([]);
   const [workspaces, setWorkspaces] = useState<WorkspaceEntry[]>([]);
   const [newAnchorWorkspace, setNewAnchorWorkspace] = useState('');
-  const [repoWorkflow, setRepoWorkflow] = useState<RepoWorkflowMode>('keep_fork_branch');
-  const [visibility, setVisibility] = useState<VisibilityScope>('ask');
-  const [selectedIdeaId, setSelectedIdeaId] = useState<string | null>('interview');
-  const [customGoal, setCustomGoal] = useState('');
-  const [sendToAnchorOnFinish, setSendToAnchorOnFinish] = useState(true);
+  const [sendToAnchorOnFinish, setSendToAnchorOnFinish] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [loadingAnchors, setLoadingAnchors] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -108,19 +101,17 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
       setTargetDevices([...DEFAULT_TARGET_DEVICES]);
       setProfile('enterprise_safe');
       setAgentProvider('copilot');
-      setTrackerProvider('jira');
+      setTrackerProvider('none');
       setPairingUri('');
       setBrokerUrl('');
       setToken('');
+      setPairingCode(undefined);
+      setShowSetupGuide(false);
       setAnchorSessionId(null);
       setAnchorCandidates([]);
       setWorkspaces([]);
       setNewAnchorWorkspace('');
-      setRepoWorkflow('keep_fork_branch');
-      setVisibility('ask');
-      setSelectedIdeaId('interview');
-      setCustomGoal('');
-      setSendToAnchorOnFinish(true);
+      setSendToAnchorOnFinish(false);
     }
   }, [visible, initialPairingUri, clearVerificationError]);
 
@@ -165,15 +156,8 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
     setProfile(parsed.data.profile);
     setAgentProvider(parsed.data.agentProvider);
     setTrackerProvider(parsed.data.trackerProvider);
-    setStep(4);
+    setStep(2);
     void loadAnchorCandidates(parsed.data.url, parsed.data.token);
-  };
-
-  const handleSelectProfile = (nextProfile: SecurityProfile) => {
-    setProfile(nextProfile);
-    if (nextProfile === 'enterprise_safe' && trackerProvider === 'notion') {
-      setTrackerProvider('jira');
-    }
   };
 
   const handleToggleTargetDevice = (device: TargetDevice) => {
@@ -208,11 +192,11 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
       if (anchorCandidates.length === 0) {
         void loadAnchorCandidates(brokerUrl, token);
       }
-      setStep(5);
+      setStep(3);
     }
   };
 
-  const handleFinishStep5 = async () => {
+  const handleFinishStep3 = async () => {
     setLocalError(null);
     setFinishing(true);
     try {
@@ -224,9 +208,8 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
             profile,
             agentProvider,
             trackerProvider,
-            goal: customGoal.trim() || undefined,
-            repoWorkflow,
-            visibility,
+            repoWorkflow: 'skip',
+            visibility: 'ask',
           })
         : '';
 
@@ -251,17 +234,6 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
           await client.sendMessage(anchorSessionId, promptText);
         }
         openedSession = anchorCandidates.find((c) => c.id === anchorSessionId) ?? null;
-      } else if (promptText) {
-        const wsPath = newAnchorWorkspace.trim() || workspaces[0]?.path;
-        if (wsPath) {
-          const created = await client.createSession({
-            workspace: wsPath,
-            title: `Asistente ${cleanName}`,
-            initial_prompt: promptText,
-          });
-          if (pairedProfileId) setProfileAnchorSession(pairedProfileId, created.id);
-          openedSession = created;
-        }
       }
 
       onPaired?.();
@@ -271,13 +243,14 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
       }
     } catch (err) {
       setLocalError(
-        err instanceof Error ? err.message : 'No se pudo enviar la configuracion inicial.',
+        err instanceof Error ? err.message : 'No se pudo finalizar la configuracion inicial.',
       );
     } finally {
       setFinishing(false);
     }
   };
 
+  const cleanName = assistantName.trim() || 'AIPA';
   const errorBanner = localError || lastVerificationError;
 
   return (
@@ -293,10 +266,10 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
         <View style={[styles.header, { borderBottomColor: theme.colors.borderSubtle }]}>
           <View style={styles.headerTitleBox}>
             <Text style={[styles.headerTitle, { color: theme.colors.textPrimary }]} numberOfLines={1}>
-              Configurar {assistantName.trim() || 'AIPA'}
+              Configurar {cleanName}
             </Text>
             <Text style={[styles.headerSub, { color: theme.colors.textSecondary }]} numberOfLines={1}>
-              AI Portable Assistant · Paso {step} de 5
+              AI Portable Assistant · Paso {step} de 3
             </Text>
           </View>
           {canDismiss ? (
@@ -321,10 +294,10 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
           {step === 1 ? (
             <View style={styles.section}>
               <Text style={[styles.stepTitle, { color: theme.colors.textPrimary }]}>
-                1. Tu Asistente y Perfil
+                1. Tu Asistente
               </Text>
               <Text style={[styles.stepHint, { color: theme.colors.textSecondary }]}>
-                Ponle nombre a tu asistente (solo lo pedimos una vez) y elige el nivel de seguridad. Empresa Seguro bloquea integraciones personales.
+                Dale un nombre una sola vez y elige el nivel de seguridad para esta conexion.
               </Text>
 
               <Text style={[styles.inputLabel, { color: theme.colors.textSecondary }]}>
@@ -346,7 +319,25 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
               />
 
               <Text style={[styles.inputLabel, { color: theme.colors.textSecondary }]}>
-                Dispositivos Apple activos en este perfil
+                Nivel de seguridad
+              </Text>
+              <OptionCard
+                theme={theme}
+                selected={profile === 'enterprise_safe'}
+                title="Empresa Seguro (enterprise_safe)"
+                description="Solo Agentes, aprobaciones seguras y trackers corporativos. Bloquea modulos personales."
+                onPress={() => setProfile('enterprise_safe')}
+              />
+              <OptionCard
+                theme={theme}
+                selected={profile === 'personal'}
+                title="Personal (personal)"
+                description="Habilita todos tus modulos personales, integraciones y voz ampliada."
+                onPress={() => setProfile('personal')}
+              />
+
+              <Text style={[styles.inputLabel, { color: theme.colors.textSecondary }]}>
+                Dispositivos Apple activos
               </Text>
               <View style={styles.deviceChipsRow}>
                 {(
@@ -391,6 +382,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
                   );
                 })}
               </View>
+
               <View
                 style={[
                   styles.scopeBox,
@@ -401,137 +393,41 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
                 ]}
               >
                 <Text style={[styles.scopeText, { color: theme.colors.textSecondary }]}>
-                  Soporte actual: iPhone, iPad y Apple Watch · Agentes: GitHub Copilot y Antigravity. Android, Codex CLI y Claude Code estan en ROADMAP.md.
+                  Podras anadir varios entornos a la vez (por ejemplo Antigravity personal y GitHub Copilot en el trabajo) y pedirle a tu agente que agregue modulos o trackers (Jira, Notion, CI/CD) cuando lo necesites.
                 </Text>
               </View>
-
-              <OptionCard
-                theme={theme}
-                selected={profile === 'enterprise_safe'}
-                title="Empresa Seguro (enterprise_safe)"
-                description="Solo Agentes, Trackers corporativos (Jira/Local), Aprobaciones y Consola."
-                onPress={() => handleSelectProfile('enterprise_safe')}
-              />
-              <OptionCard
-                theme={theme}
-                selected={profile === 'personal'}
-                title="Personal (personal)"
-                description="Habilita flujos personales, Notion, notas rapidas y voz ampliada."
-                onPress={() => handleSelectProfile('personal')}
-              />
             </View>
           ) : null}
 
           {step === 2 ? (
             <View style={styles.section}>
               <Text style={[styles.stepTitle, { color: theme.colors.textPrimary }]}>
-                2. Agente de Codigo
+                2. Conectar Broker
               </Text>
               <Text style={[styles.stepHint, { color: theme.colors.textSecondary }]}>
-                Elige el proveedor de esta conexion. Puedes usar GitHub Copilot y Antigravity a la vez anadiendo un perfil por entorno; la conversacion ancla se elige aparte en el Paso 5.
-              </Text>
-
-              {AGENT_PROVIDER_OPTIONS.map((option) => (
-                <OptionCard
-                  key={option.id}
-                  theme={theme}
-                  selected={agentProvider === option.id}
-                  title={option.title}
-                  description={option.description}
-                  onPress={() => setAgentProvider(option.id)}
-                />
-              ))}
-              <CopyCommandCard
-                theme={theme}
-                label={`Comando para ${getAgentProviderOption(agentProvider).title}`}
-                value={getAgentProviderOption(agentProvider).setupCommand}
-                helper={getAgentProviderOption(agentProvider).setupHint}
-              />
-              <CopyCommandCard
-                theme={theme}
-                label="Prompt listo para pegar en tu agente"
-                value={buildPairingAssistantPrompt({
-                  assistantName,
-                  agentProvider,
-                  profile,
-                })}
-                helper="Si ya tienes Antigravity o Copilot abierto, pegale este mensaje para que deje el broker y el URI listos."
-              />
-            </View>
-          ) : null}
-
-          {step === 3 ? (
-            <View style={styles.section}>
-              <Text style={[styles.stepTitle, { color: theme.colors.textPrimary }]}>
-                3. Tracker de Tareas
-              </Text>
-              <Text style={[styles.stepHint, { color: theme.colors.textSecondary }]}>
-                Elige donde residen tus roadmaps o tickets para despachar desde el movil o reloj.
-              </Text>
-
-              <OptionCard
-                theme={theme}
-                selected={trackerProvider === 'jira'}
-                title="Jira"
-                description="Issues corporativos via Jira REST API."
-                onPress={() => setTrackerProvider('jira')}
-              />
-              {profile === 'personal' ? (
-                <OptionCard
-                  theme={theme}
-                  selected={trackerProvider === 'notion'}
-                  title="Notion"
-                  description="Bases de datos de Notion (solo perfil personal)."
-                  onPress={() => setTrackerProvider('notion')}
-                />
-              ) : null}
-              <OptionCard
-                theme={theme}
-                selected={trackerProvider === 'local_markdown'}
-                title="Local Markdown"
-                description="Lee y actualiza ROADMAP.md directamente en el workspace."
-                onPress={() => setTrackerProvider('local_markdown')}
-              />
-              <OptionCard
-                theme={theme}
-                selected={trackerProvider === 'none'}
-                title="Ninguno"
-                description="Ocultar pestana de tareas y usar solo sesiones de agente."
-                onPress={() => setTrackerProvider('none')}
-              />
-            </View>
-          ) : null}
-
-          {step === 4 ? (
-            <View style={styles.section}>
-              <Text style={[styles.stepTitle, { color: theme.colors.textPrimary }]}>
-                4. Vinculacion y Prueba en Vivo
-              </Text>
-              <Text style={[styles.stepHint, { color: theme.colors.textSecondary }]}>
-                Pega el URI generado por `aipa-broker setup` o pidele a tu agente que lo prepare y lo copie al portapapeles.
+                Pega tu URI `aipa://pair` generado en el Mac o introduce URL y token manualmente.
               </Text>
 
               <Text style={[styles.inputLabel, { color: theme.colors.textSecondary }]}>
-                Pegar URI aipa://pair
+                URI aipa://pair
               </Text>
-              <View style={styles.uriRow}>
-                <TextInput
-                  value={pairingUri}
-                  onChangeText={setPairingUri}
-                  placeholder="aipa://pair?url=https://...&token=..."
-                  placeholderTextColor={theme.colors.textMuted}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  style={[
-                    styles.input,
-                    styles.uriInput,
-                    {
-                      backgroundColor: theme.colors.bgCard,
-                      borderColor: theme.colors.borderSubtle,
-                      color: theme.colors.textPrimary,
-                    },
-                  ]}
-                />
+              <TextInput
+                value={pairingUri}
+                onChangeText={setPairingUri}
+                placeholder="aipa://pair?url=https://...&token=..."
+                placeholderTextColor={theme.colors.textMuted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: theme.colors.bgCard,
+                    borderColor: theme.colors.borderSubtle,
+                    color: theme.colors.textPrimary,
+                  },
+                ]}
+              />
+              <View style={styles.uriActionsRow}>
                 <Pressable
                   onPress={() => {
                     void Clipboard.getStringAsync().then((text) => {
@@ -541,45 +437,118 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
                     });
                   }}
                   style={[
-                    styles.parseBtn,
+                    styles.uriActionBtn,
                     {
                       backgroundColor: theme.colors.bgCard,
                       borderColor: theme.colors.borderSubtle,
                     },
                   ]}
                 >
-                  <Text style={[styles.parseBtnText, { color: theme.colors.textPrimary }]}>
+                  <Text style={[styles.uriActionText, { color: theme.colors.textPrimary }]}>
                     Pegar
                   </Text>
                 </Pressable>
                 <Pressable
                   onPress={() => applyUri(pairingUri)}
                   style={[
-                    styles.parseBtn,
+                    styles.uriActionBtn,
                     {
                       backgroundColor: theme.colors.accentPrimarySoft,
                       borderColor: theme.colors.accentPrimaryBorder,
                     },
                   ]}
                 >
-                  <Text style={[styles.parseBtnText, { color: theme.colors.accentPrimary }]}>
-                    Aplicar
+                  <Text style={[styles.uriActionText, { color: theme.colors.accentPrimary }]}>
+                    Aplicar URI
                   </Text>
                 </Pressable>
               </View>
 
-              <CopyCommandCard
-                theme={theme}
-                label="1. Exponer broker por HTTPS privado (Mac)"
-                value="tailscale serve --bg http://127.0.0.1:8765"
-                helper="Si ya usas Tailscale, esto evita errores de transporte HTTP sin cifrar."
-              />
-              <CopyCommandCard
-                theme={theme}
-                label="2. Copiar URI de vinculacion (Mac)"
-                value="cat ~/.aipa/pairing.uri | pbcopy"
-                helper="Ejecutalo en la terminal de tu Mac y luego pulsa Pegar arriba."
-              />
+              <Pressable
+                onPress={() => setShowSetupGuide((prev) => !prev)}
+                accessibilityRole="button"
+                style={[
+                  styles.guideToggle,
+                  {
+                    backgroundColor: theme.colors.bgCard,
+                    borderColor: theme.colors.borderSubtle,
+                  },
+                ]}
+              >
+                <Text style={[styles.guideToggleText, { color: theme.colors.accentPrimary }]}>
+                  {showSetupGuide
+                    ? 'Ocultar guia de comandos para el Mac'
+                    : '¿Como obtengo el URI? (ver comandos y prompt)'}
+                </Text>
+              </Pressable>
+
+              {showSetupGuide ? (
+                <View style={styles.guideBox}>
+                  <Text style={[styles.inputLabel, { color: theme.colors.textSecondary }]}>
+                    Proveedor de esta conexion
+                  </Text>
+                  <View style={styles.deviceChipsRow}>
+                    {AGENT_PROVIDER_OPTIONS.map((opt) => {
+                      const active = agentProvider === opt.id;
+                      return (
+                        <Pressable
+                          key={opt.id}
+                          onPress={() => setAgentProvider(opt.id)}
+                          style={[
+                            styles.providerChip,
+                            {
+                              backgroundColor: active
+                                ? theme.colors.activeChipBg
+                                : theme.colors.bgCard,
+                              borderColor: active
+                                ? theme.colors.activeChipBorder
+                                : theme.colors.borderSubtle,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.providerChipText,
+                              {
+                                color: active
+                                  ? theme.colors.activeChipText
+                                  : theme.colors.textSecondary,
+                              },
+                            ]}
+                          >
+                            {opt.title}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  <CopyCommandCard
+                    theme={theme}
+                    label="1. Configurar broker en el Mac"
+                    value={getAgentProviderOption(agentProvider).setupCommand}
+                    helper={getAgentProviderOption(agentProvider).setupHint}
+                  />
+                  <CopyCommandCard
+                    theme={theme}
+                    label="2. Exponer por HTTPS privado (Tailscale)"
+                    value="tailscale serve --bg http://127.0.0.1:8765"
+                  />
+                  <CopyCommandCard
+                    theme={theme}
+                    label="3. Copiar URI al portapapeles"
+                    value="cat ~/.aipa/pairing.uri | pbcopy"
+                  />
+                  <CopyCommandCard
+                    theme={theme}
+                    label="O pega este prompt en tu agente"
+                    value={buildPairingAssistantPrompt({
+                      assistantName: cleanName,
+                      agentProvider,
+                      profile,
+                    })}
+                  />
+                </View>
+              ) : null}
 
               <Text style={[styles.inputLabel, { color: theme.colors.textSecondary }]}>
                 URL del Broker
@@ -622,18 +591,13 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
                   },
                 ]}
               />
-
-              <Text style={[styles.stepHint, { color: theme.colors.textMuted }]}>
-                Perfil: {assistantName.trim() || 'AIPA'} · {profile === 'enterprise_safe' ? 'Trabajo' : 'Personal'}. Al conectar, elegiras tu conversacion ancla y podras anadir otro proveedor (Copilot o Antigravity) despues.
-              </Text>
             </View>
           ) : null}
 
-          {step === 5 ? (
+          {step === 3 ? (
             <OnboardingStepAnchorAndNext
               theme={theme}
-              assistantName={assistantName.trim() || 'AIPA'}
-              profile={profile}
+              assistantName={cleanName}
               anchorSessionId={anchorSessionId}
               onSelectAnchor={setAnchorSessionId}
               anchorCandidates={anchorCandidates}
@@ -642,21 +606,6 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
               onChangeNewAnchorWorkspace={setNewAnchorWorkspace}
               loadingAnchors={loadingAnchors}
               onRefreshAnchors={() => void loadAnchorCandidates(brokerUrl, token)}
-              repoWorkflow={repoWorkflow}
-              onSelectRepoWorkflow={(mode) => {
-                setRepoWorkflow(mode);
-                if (mode === 'keep_fork_branch') setVisibility('public');
-                else if (mode === 'detach_own_repo') setVisibility('private');
-              }}
-              visibility={visibility}
-              onSelectVisibility={setVisibility}
-              selectedIdeaId={selectedIdeaId}
-              onSelectIdea={(id, goalPrompt) => {
-                setSelectedIdeaId(id);
-                setCustomGoal(goalPrompt);
-              }}
-              customGoal={customGoal}
-              onChangeCustomGoal={setCustomGoal}
               sendToAnchorOnFinish={sendToAnchorOnFinish}
               onToggleSendToAnchor={setSendToAnchorOnFinish}
             />
@@ -689,25 +638,33 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
                 },
               ]}
             >
-              <Text style={[styles.footerBtnText, { color: theme.colors.textPrimary }]}>Atras</Text>
+              <Text
+                style={[styles.footerBtnText, { color: theme.colors.textPrimary }]}
+                numberOfLines={1}
+              >
+                Atras
+              </Text>
             </Pressable>
           ) : (
             <View style={styles.footerSpacer} />
           )}
 
-          {step < 4 ? (
+          {step === 1 ? (
             <Pressable
-              onPress={() => setStep((prev) => (prev < 4 ? ((prev + 1) as WizardStep) : prev))}
+              onPress={() => setStep(2)}
               style={[
                 styles.footerBtnPrimary,
                 { backgroundColor: theme.colors.activeChipBg, borderColor: theme.colors.activeChipBorder },
               ]}
             >
-              <Text style={[styles.footerBtnText, { color: theme.colors.activeChipText }]}>
+              <Text
+                style={[styles.footerBtnText, { color: theme.colors.activeChipText }]}
+                numberOfLines={1}
+              >
                 Siguiente
               </Text>
             </Pressable>
-          ) : step === 4 ? (
+          ) : step === 2 ? (
             <Pressable
               onPress={handleSubmitVerification}
               disabled={isVerifying}
@@ -723,14 +680,17 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
               {isVerifying ? (
                 <ActivityIndicator color={theme.colors.activeChipText} />
               ) : (
-                <Text style={[styles.footerBtnText, { color: theme.colors.activeChipText }]}>
-                  Probar y Continuar
+                <Text
+                  style={[styles.footerBtnText, { color: theme.colors.activeChipText }]}
+                  numberOfLines={1}
+                >
+                  Probar y Conectar
                 </Text>
               )}
             </Pressable>
           ) : (
             <Pressable
-              onPress={() => void handleFinishStep5()}
+              onPress={() => void handleFinishStep3()}
               disabled={finishing}
               style={[
                 styles.footerBtnPrimary,
@@ -744,8 +704,11 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
               {finishing ? (
                 <ActivityIndicator color={theme.colors.activeChipText} />
               ) : (
-                <Text style={[styles.footerBtnText, { color: theme.colors.activeChipText }]}>
-                  {sendToAnchorOnFinish ? 'Enviar al Principal y Empezar' : 'Finalizar'}
+                <Text
+                  style={[styles.footerBtnText, { color: theme.colors.activeChipText }]}
+                  numberOfLines={1}
+                >
+                  Empezar
                 </Text>
               )}
             </Pressable>
@@ -845,7 +808,7 @@ const styles = StyleSheet.create({
     padding: 14,
     borderRadius: 14,
     borderWidth: 1.5,
-    minHeight: 68,
+    minHeight: 64,
     gap: 4,
   },
   optionTitle: {
@@ -861,14 +824,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: 4,
   },
-  uriRow: {
-    flexDirection: 'row',
-    gap: 8,
-    alignItems: 'center',
-  },
-  uriInput: {
-    flex: 1,
-  },
   input: {
     minHeight: 46,
     borderRadius: 12,
@@ -876,53 +831,49 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     fontSize: 14,
   },
-  parseBtn: {
-    minHeight: 46,
-    paddingHorizontal: 14,
+  uriActionsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  uriActionBtn: {
+    flex: 1,
+    minHeight: 44,
+    paddingHorizontal: 12,
     borderRadius: 12,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  parseBtnText: {
+  uriActionText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  guideToggle: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  guideToggleText: {
     fontSize: 13,
     fontWeight: '700',
   },
-  anchorHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 6,
-    gap: 8,
+  guideBox: {
+    gap: 10,
   },
-  detectBtn: {
-    minHeight: 34,
-    paddingHorizontal: 10,
+  providerChip: {
+    minHeight: 38,
+    paddingHorizontal: 12,
     borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  detectBtnText: {
-    fontSize: 12,
+  providerChipText: {
+    fontSize: 12.5,
     fontWeight: '700',
-  },
-  anchorList: {
-    gap: 8,
-  },
-  anchorItem: {
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 2,
-  },
-  anchorTitle: {
-    fontSize: 13.5,
-    fontWeight: '700',
-  },
-  anchorSub: {
-    fontSize: 11.5,
   },
   errorBox: {
     padding: 12,
@@ -947,6 +898,7 @@ const styles = StyleSheet.create({
   footerBtnSecondary: {
     flex: 1,
     minHeight: 46,
+    paddingHorizontal: 12,
     borderRadius: 12,
     borderWidth: 1,
     alignItems: 'center',
@@ -955,6 +907,7 @@ const styles = StyleSheet.create({
   footerBtnPrimary: {
     flex: 1.4,
     minHeight: 46,
+    paddingHorizontal: 12,
     borderRadius: 12,
     borderWidth: 1,
     alignItems: 'center',

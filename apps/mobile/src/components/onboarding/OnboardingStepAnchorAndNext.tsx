@@ -1,11 +1,6 @@
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import type { AgentSession, SecurityProfile, WorkspaceEntry } from '../../api/aipaClient';
-import {
-  resolveAvailableCustomizationIdeas,
-  type RepoWorkflowMode,
-  type VisibilityScope,
-} from '../../extensions/registry';
+import type { AgentSession, WorkspaceEntry } from '../../api/aipaClient';
 import type { AppTheme } from '../../theme/themes';
 import { CopyCommandCard } from './CopyCommandCard';
 import { buildRebrandCommand } from './providerCatalog';
@@ -15,7 +10,6 @@ export const CREATE_ANCHOR_SENTINEL = '__create_new_anchor__';
 interface Props {
   theme: AppTheme;
   assistantName: string;
-  profile: SecurityProfile;
   anchorSessionId: string | null;
   onSelectAnchor: (sessionId: string | null) => void;
   anchorCandidates: AgentSession[];
@@ -24,14 +18,6 @@ interface Props {
   onChangeNewAnchorWorkspace: (ws: string) => void;
   loadingAnchors: boolean;
   onRefreshAnchors: () => void;
-  repoWorkflow: RepoWorkflowMode;
-  onSelectRepoWorkflow: (mode: RepoWorkflowMode) => void;
-  visibility: VisibilityScope;
-  onSelectVisibility: (scope: VisibilityScope) => void;
-  selectedIdeaId: string | null;
-  onSelectIdea: (id: string | null, goalPrompt: string) => void;
-  customGoal: string;
-  onChangeCustomGoal: (text: string) => void;
   sendToAnchorOnFinish: boolean;
   onToggleSendToAnchor: (next: boolean) => void;
 }
@@ -39,7 +25,6 @@ interface Props {
 export const OnboardingStepAnchorAndNext: React.FC<Props> = ({
   theme,
   assistantName,
-  profile,
   anchorSessionId,
   onSelectAnchor,
   anchorCandidates,
@@ -48,227 +33,29 @@ export const OnboardingStepAnchorAndNext: React.FC<Props> = ({
   onChangeNewAnchorWorkspace,
   loadingAnchors,
   onRefreshAnchors,
-  repoWorkflow,
-  onSelectRepoWorkflow,
-  visibility,
-  onSelectVisibility,
-  selectedIdeaId,
-  onSelectIdea,
-  customGoal,
-  onChangeCustomGoal,
   sendToAnchorOnFinish,
   onToggleSendToAnchor,
 }) => {
-  const ideas = resolveAvailableCustomizationIdeas(profile);
   const createNewSelected = anchorSessionId === CREATE_ANCHOR_SENTINEL;
 
   return (
     <View style={s.section}>
       <Text style={[s.stepTitle, { color: theme.colors.textPrimary }]}>
-        5. Personalizacion y Visibilidad
+        3. Conversacion Ancla y Siguientes Pasos
       </Text>
       <Text style={[s.stepHint, { color: theme.colors.textSecondary }]}>
-        Despues de este paso no tendras que configurar nada manualmente: tu agente creara los modulos nuevos y te guiara si lo que construyes es publico o privado.
+        Elige a que chat llegaran tus mensajes rapidos y voz por defecto. Podras conectar otros proveedores (Copilot, Antigravity, Claude o Codex) y cambiar de sesion en cualquier momento.
       </Text>
-
-      <Text style={[s.label, { color: theme.colors.textSecondary }]}>
-        Visibilidad inicial al subir cambios
-      </Text>
-      <View style={s.listGap}>
-        {(
-          [
-            {
-              id: 'public' as const,
-              title: 'Publico / Compartible (Fork o PR)',
-              desc: 'Todo modulo nuevo se disena generico, sin datos personales, listo para compartir en fork o PR.',
-            },
-            {
-              id: 'private' as const,
-              title: 'Privado / Repo propio',
-              desc: 'Tu agente aislara tus cambios en tu repositorio privado (desligado del upstream) y protegera credenciales.',
-            },
-            {
-              id: 'ask' as const,
-              title: 'Preguntar en cada modulo',
-              desc: 'El asistente te orientara en el chat sobre si conviene mantenerlo publico o moverlo a privado.',
-            },
-          ]
-        ).map((opt) => {
-          const selected = visibility === opt.id;
-          return (
-            <Pressable
-              key={opt.id}
-              onPress={() => onSelectVisibility(opt.id)}
-              style={[
-                s.cardItem,
-                {
-                  backgroundColor: selected ? theme.colors.accentWarmSoft : theme.colors.bgCard,
-                  borderColor: selected ? theme.colors.accentWarm : theme.colors.borderSubtle,
-                },
-              ]}
-            >
-              <Text style={[s.cardItemTitle, { color: theme.colors.textPrimary }]}>{opt.title}</Text>
-              <Text style={[s.cardItemSub, { color: theme.colors.textSecondary }]}>{opt.desc}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      <Text style={[s.label, { color: theme.colors.textSecondary }]}>
-        Estrategia Git automatica
-      </Text>
-      <View style={s.listGap}>
-        {(
-          [
-            {
-              id: 'keep_fork_branch' as const,
-              title: 'Mantener enlace (Fork / Rama propia)',
-              desc: 'Conserva upstream de ai-portable-assistant y desarrolla en tu rama/fork para recibir mejoras y compartir PRs.',
-            },
-            {
-              id: 'detach_own_repo' as const,
-              title: 'Desligar hacia tu propio repositorio privado',
-              desc: 'Desconecta el remoto de plantilla (scripts/aipa-detach-repo.sh --mode detach) para tus integraciones propias.',
-            },
-            {
-              id: 'skip' as const,
-              title: 'Decidir mas adelante',
-              desc: 'Deja la configuracion Git actual sin cambios por ahora.',
-            },
-          ]
-        ).map((opt) => {
-          const selected = repoWorkflow === opt.id;
-          return (
-            <Pressable
-              key={opt.id}
-              onPress={() => onSelectRepoWorkflow(opt.id)}
-              style={[
-                s.cardItem,
-                {
-                  backgroundColor: selected ? theme.colors.accentPrimarySoft : theme.colors.bgCard,
-                  borderColor: selected ? theme.colors.accentPrimary : theme.colors.borderSubtle,
-                },
-              ]}
-            >
-              <Text style={[s.cardItemTitle, { color: theme.colors.textPrimary }]}>{opt.title}</Text>
-              <Text style={[s.cardItemSub, { color: theme.colors.textSecondary }]}>{opt.desc}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
 
       <View style={s.rowBetween}>
-        <Text style={[s.label, { color: theme.colors.textSecondary }]}>
-          Primer objetivo para tu asistente (cero configuracion manual)
-        </Text>
-        <Pressable onPress={() => onToggleSendToAnchor(!sendToAnchorOnFinish)}>
-          <Text style={[s.smallBtnText, { color: theme.colors.accentPrimary }]}>
-            {sendToAnchorOnFinish ? 'Enviar al terminar: SI' : 'Enviar al terminar: NO'}
-          </Text>
-        </Pressable>
-      </View>
-
-      {sendToAnchorOnFinish ? (
-        <View style={s.listGap}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={s.chipsRow}
-          >
-            <Pressable
-              onPress={() => onSelectIdea('interview', '')}
-              style={[
-                s.chip,
-                {
-                  backgroundColor:
-                    selectedIdeaId === 'interview'
-                      ? theme.colors.activeChipBg
-                      : theme.colors.bgElevated,
-                  borderColor:
-                    selectedIdeaId === 'interview'
-                      ? theme.colors.activeChipBorder
-                      : theme.colors.borderSubtle,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  s.chipText,
-                  {
-                    color:
-                      selectedIdeaId === 'interview'
-                        ? theme.colors.activeChipText
-                        : theme.colors.textSecondary,
-                  },
-                ]}
-              >
-                Entrevista abierta
-              </Text>
-            </Pressable>
-
-            {ideas.map((idea) => {
-              const chosen = selectedIdeaId === idea.id;
-              return (
-                <Pressable
-                  key={idea.id}
-                  onPress={() => onSelectIdea(idea.id, idea.goalPrompt)}
-                  style={[
-                    s.chip,
-                    {
-                      backgroundColor: chosen
-                        ? theme.colors.activeChipBg
-                        : theme.colors.bgElevated,
-                      borderColor: chosen
-                        ? theme.colors.activeChipBorder
-                        : theme.colors.borderSubtle,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      s.chipText,
-                      {
-                        color: chosen
-                          ? theme.colors.activeChipText
-                          : theme.colors.textSecondary,
-                      },
-                    ]}
-                  >
-                    {idea.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-
-          <TextInput
-            value={customGoal}
-            onChangeText={(text) => {
-              onSelectIdea(null, text);
-              onChangeCustomGoal(text);
-            }}
-            placeholder="Describe que quieres construir primero o dejalo vacio para entrevista..."
-            placeholderTextColor={theme.colors.textMuted}
-            multiline
-            style={[
-              s.inputMulti,
-              {
-                backgroundColor: theme.colors.bgCard,
-                borderColor: theme.colors.borderSubtle,
-                color: theme.colors.textPrimary,
-              },
-            ]}
-          />
-        </View>
-      ) : null}
-
-      <View style={s.rowBetween}>
-        <Text style={[s.label, { color: theme.colors.textSecondary }]}>
-          Conversacion ancla (chat por defecto para voz y despacho)
+        <Text style={[s.label, { color: theme.colors.textSecondary }]} numberOfLines={2}>
+          Conversacion ancla
         </Text>
         <Pressable
           onPress={onRefreshAnchors}
           disabled={loadingAnchors}
+          accessibilityRole="button"
+          accessibilityLabel="Actualizar lista de sesiones"
           style={[
             s.smallBtn,
             {
@@ -283,11 +70,12 @@ export const OnboardingStepAnchorAndNext: React.FC<Props> = ({
           </Text>
         </Pressable>
       </View>
-      <Text style={[s.stepHint, { color: theme.colors.textMuted }]}>
-        Puedes tener Copilot y Antigravity conectados a la vez; el ancla solo define a que chat llegan los mensajes rapidos por defecto.
-      </Text>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipsRow}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={s.chipsRow}
+      >
         <Pressable
           onPress={() => onSelectAnchor(CREATE_ANCHOR_SENTINEL)}
           style={[
@@ -305,6 +93,7 @@ export const OnboardingStepAnchorAndNext: React.FC<Props> = ({
               s.chipText,
               { color: createNewSelected ? theme.colors.activeChipText : theme.colors.accentPrimary },
             ]}
+            numberOfLines={1}
           >
             + Nuevo chat automatico
           </Text>
@@ -341,7 +130,11 @@ export const OnboardingStepAnchorAndNext: React.FC<Props> = ({
       {createNewSelected ? (
         <View style={s.wsPicker}>
           {workspaces.length > 0 ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipsRow}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={s.chipsRow}
+            >
               {workspaces.slice(0, 10).map((ws) => {
                 const chosen = newAnchorWorkspace === ws.path;
                 return (
@@ -361,6 +154,7 @@ export const OnboardingStepAnchorAndNext: React.FC<Props> = ({
                         s.chipText,
                         { color: chosen ? theme.colors.activeChipText : theme.colors.textSecondary },
                       ]}
+                      numberOfLines={1}
                     >
                       {ws.name}
                     </Text>
@@ -388,12 +182,58 @@ export const OnboardingStepAnchorAndNext: React.FC<Props> = ({
         </View>
       ) : null}
 
+      <View
+        style={[
+          s.infoCard,
+          {
+            backgroundColor: theme.colors.bgCard,
+            borderColor: theme.colors.borderSubtle,
+          },
+        ]}
+      >
+        <Text style={[s.infoTitle, { color: theme.colors.textPrimary }]}>
+          Que puedes construir ahora con tu agente
+        </Text>
+        <Text style={[s.infoBullet, { color: theme.colors.textSecondary }]}>
+          - Pidele en el chat ancla que agregue modulos modulares: trackers (Jira, Notion, ROADMAP.md), accesos rapidos, CI/CD o domotica.
+        </Text>
+        <Text style={[s.infoBullet, { color: theme.colors.textSecondary }]}>
+          - Pidele aislar tu asistente en un repositorio privado o mantener fork publico (`scripts/aipa-detach-repo.sh`).
+        </Text>
+        <Text style={[s.infoBullet, { color: theme.colors.textSecondary }]}>
+          - El nombre "{assistantName}" ya se mostrara dentro de la app; si lo quieres tambien en el icono de iOS, recompila con el comando de abajo.
+        </Text>
+      </View>
+
       <CopyCommandCard
         theme={theme}
         label={`Recompilar app nativa como "${assistantName}" (opcional)`}
         value={buildRebrandCommand(assistantName)}
-        helper={`"${assistantName}" ya se mostrara dentro de la app. Ejecuta este comando solo si tambien quieres cambiar el nombre en la pantalla de inicio de iOS.`}
       />
+
+      <Pressable
+        onPress={() => onToggleSendToAnchor(!sendToAnchorOnFinish)}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: sendToAnchorOnFinish }}
+        style={[
+          s.toggleCard,
+          {
+            backgroundColor: sendToAnchorOnFinish
+              ? theme.colors.accentPrimarySoft
+              : theme.colors.bgCard,
+            borderColor: sendToAnchorOnFinish
+              ? theme.colors.accentPrimaryBorder
+              : theme.colors.borderSubtle,
+          },
+        ]}
+      >
+        <Text style={[s.toggleTitle, { color: theme.colors.textPrimary }]}>
+          {sendToAnchorOnFinish ? '[x] ' : '[ ] '}Enviar bienvenida al agente al terminar
+        </Text>
+        <Text style={[s.toggleSub, { color: theme.colors.textSecondary }]}>
+          Opcional: inicia una breve entrevista en el chat ancla para crear tu primer modulo.
+        </Text>
+      </Pressable>
     </View>
   );
 };
@@ -402,41 +242,35 @@ const s = StyleSheet.create({
   section: { gap: 12 },
   stepTitle: { fontSize: 20, fontWeight: '700' },
   stepHint: { fontSize: 13, lineHeight: 19 },
-  label: { fontSize: 12, fontWeight: '700', marginTop: 4 },
+  label: { flex: 1, flexShrink: 1, fontSize: 13, fontWeight: '700' },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: 10,
+    marginTop: 4,
   },
   smallBtn: {
-    minHeight: 34,
-    paddingHorizontal: 10,
+    minHeight: 36,
+    paddingHorizontal: 12,
     borderRadius: 10,
     borderWidth: 1,
     justifyContent: 'center',
+    alignItems: 'center',
+    flexShrink: 0,
   },
   smallBtnText: { fontSize: 12, fontWeight: '700' },
-  listGap: { gap: 8 },
-  cardItem: {
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 3,
-  },
-  cardItemTitle: { fontSize: 13.5, fontWeight: '700' },
-  cardItemSub: { fontSize: 12, lineHeight: 17 },
   wsPicker: { gap: 8 },
   chipsRow: { gap: 8, paddingVertical: 2 },
   chip: {
-    minHeight: 36,
+    minHeight: 40,
+    maxWidth: 240,
     paddingHorizontal: 12,
     borderRadius: 12,
     borderWidth: 1,
     justifyContent: 'center',
   },
-  chipText: { fontSize: 12, fontWeight: '700' },
+  chipText: { fontSize: 12.5, fontWeight: '700' },
   input: {
     minHeight: 44,
     borderRadius: 12,
@@ -444,13 +278,22 @@ const s = StyleSheet.create({
     paddingHorizontal: 12,
     fontSize: 13.5,
   },
-  inputMulti: {
-    minHeight: 74,
+  infoCard: {
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 12,
+    gap: 6,
+  },
+  infoTitle: { fontSize: 13.5, fontWeight: '700' },
+  infoBullet: { fontSize: 12.5, lineHeight: 18 },
+  toggleCard: {
+    minHeight: 48,
     borderRadius: 12,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontSize: 13.5,
-    textAlignVertical: 'top',
+    gap: 3,
   },
+  toggleTitle: { fontSize: 13, fontWeight: '700' },
+  toggleSub: { fontSize: 12, lineHeight: 17 },
 });
