@@ -18,7 +18,7 @@ interface TrackersViewProps {
   onRunTaskAction?: (item: TrackerItem, action: TaskQuickAction) => Promise<void>;
 }
 
-type StatusBucket = 'all' | 'active' | 'pending' | 'done';
+type StatusBucket = 'active' | 'in_progress' | 'pending' | 'done' | 'all';
 
 function inferProjectGroup(item: TrackerItem): string {
   const prefix = item.key.split('-')[0]?.trim();
@@ -59,7 +59,7 @@ export const TrackersView: React.FC<TrackersViewProps> = ({
   onRunTaskAction,
 }) => {
   const [projectFilter, setProjectFilter] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<StatusBucket>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusBucket>('active');
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const projects = useMemo(
@@ -67,19 +67,43 @@ export const TrackersView: React.FC<TrackersViewProps> = ({
     [items],
   );
 
+  const projectItems = useMemo(
+    () =>
+      items.filter(
+        (item) => projectFilter === 'all' || inferProjectGroup(item) === projectFilter,
+      ),
+    [items, projectFilter],
+  );
+
+  const counts = useMemo(() => {
+    let active = 0;
+    let inProgress = 0;
+    let pending = 0;
+    let done = 0;
+    for (const item of projectItems) {
+      const bucket = classifyStatus(item.status);
+      if (bucket === 'done') {
+        done += 1;
+      } else {
+        active += 1;
+        if (bucket === 'in_progress') inProgress += 1;
+        else pending += 1;
+      }
+    }
+    return { all: projectItems.length, active, inProgress, pending, done };
+  }, [projectItems]);
+
   const visibleItems = useMemo(
     () =>
-      items.filter((item) => {
-        if (projectFilter !== 'all' && inferProjectGroup(item) !== projectFilter) {
-          return false;
-        }
+      projectItems.filter((item) => {
         const bucket = classifyStatus(item.status);
         if (statusFilter === 'active') return bucket !== 'done';
+        if (statusFilter === 'in_progress') return bucket === 'in_progress';
         if (statusFilter === 'pending') return bucket === 'pending';
         if (statusFilter === 'done') return bucket === 'done';
         return true;
       }),
-    [items, projectFilter, statusFilter],
+    [projectItems, statusFilter],
   );
 
   const confirmDiscard = (item: TrackerItem) => {
@@ -102,7 +126,7 @@ export const TrackersView: React.FC<TrackersViewProps> = ({
     <View style={styles.container}>
       <View style={styles.rowBetween}>
         <Text style={[styles.sectionTitle, { color: theme.colors.textPrimary }]} numberOfLines={1}>
-          Proyectos y tareas ({provider})
+          Proyectos y tareas
         </Text>
         {onRefresh ? (
           <Pressable
@@ -153,10 +177,11 @@ export const TrackersView: React.FC<TrackersViewProps> = ({
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
         {(
           [
-            ['all', `Todas (${items.length})`],
-            ['active', 'Activas'],
-            ['pending', 'Pendientes'],
-            ['done', 'Hechas'],
+            ['active', `Por hacer (${counts.active})`],
+            ['in_progress', `En curso (${counts.inProgress})`],
+            ['pending', `Pendientes (${counts.pending})`],
+            ['done', `Hechas (${counts.done})`],
+            ['all', `Todas (${counts.all})`],
           ] as Array<[StatusBucket, string]>
         ).map(([key, label]) => {
           const active = statusFilter === key;
