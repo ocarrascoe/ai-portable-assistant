@@ -16,6 +16,30 @@ public enum AipaThemeId: String, CaseIterable, Codable, Sendable, Identifiable {
         case .cosmos: return "Cosmos"
         }
     }
+
+    public var wallpaperAssetName: String {
+        "theme_\(rawValue)"
+    }
+}
+
+public enum AipaThemePreference: String, CaseIterable, Codable, Sendable, Identifiable {
+    case auto
+    case bosque
+    case invernadero
+    case atardecer
+    case cosmos
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .auto: return "Automatico (hora y clima)"
+        case .bosque: return "Bosque"
+        case .invernadero: return "Invernadero"
+        case .atardecer: return "Atardecer"
+        case .cosmos: return "Cosmos"
+        }
+    }
 }
 
 public struct AipaPalette: Sendable, Equatable {

@@ -148,10 +148,25 @@ struct HomeGalaxyView: View {
 
     private var ambientBackdrop: some View {
         ZStack {
-            palette.background
+            Image(store.themeId.wallpaperAssetName)
+                .resizable()
+                .scaledToFill()
+                .ignoresSafeArea()
+
+            LinearGradient(
+                colors: [
+                    palette.background.opacity(0.62),
+                    palette.background.opacity(0.32),
+                    palette.background.opacity(0.76),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+
             RadialGradient(
                 colors: [
-                    orbColor.opacity(0.22),
+                    orbColor.opacity(0.24),
                     orbColor.opacity(0.06),
                     .clear,
                 ],

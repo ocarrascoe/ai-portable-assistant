@@ -58,6 +58,7 @@ targets:
         NSCameraUsageDescription: "Permite capturar fotos para compartirlas con tus agentes."
         NSPhotoLibraryUsageDescription: "Permite adjuntar imagenes y videos desde tu galeria."
         NSFaceIDUsageDescription: "Protege la aprobacion remota de comandos y cambios con biometria."
+        NSLocationWhenInUseUsageDescription: "Permite ajustar automaticamente el tema visual segun la hora y el clima local."
         NSLocalNetworkUsageDescription: "Permite conectar con tu broker local en la red de casa o Tailscale."
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: false

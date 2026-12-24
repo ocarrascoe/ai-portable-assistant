@@ -24,6 +24,8 @@ public final class AppStore {
     public var profiles: [SavedProfile] = []
     public var activeProfileId: String?
     public var themeId: AipaThemeId = .bosque
+    public var themePreference: AipaThemePreference = .auto
+    public var autoWeatherSummary: String?
     public var ttsEnabled: Bool = false
     public var reviewVoiceBeforeSend: Bool = false
     public var quickPrompts: [QuickPromptChip] = QuickPromptChip.defaults
@@ -71,6 +73,7 @@ public final class AppStore {
     private static let profilesKey = "aipa_native_profiles_v1"
     private static let activeProfileKey = "aipa_native_active_profile_v1"
     private static let themeKey = "aipa_native_theme_v1"
+    private static let themePreferenceKey = "aipa_native_theme_pref_v1"
     private static let ttsKey = "aipa_native_tts_v1"
     private static let reviewVoiceKey = "aipa_native_review_voice_v1"
     private static let quickPromptsKey = "aipa_native_quick_prompts_v1"
@@ -157,6 +160,12 @@ public final class AppStore {
         if let rawTheme = defaults.string(forKey: Self.themeKey), let parsed = AipaThemeId(rawValue: rawTheme) {
             themeId = parsed
         }
+        if let rawPref = defaults.string(forKey: Self.themePreferenceKey),
+           let parsedPref = AipaThemePreference(rawValue: rawPref) {
+            themePreference = parsedPref
+        } else {
+            themePreference = .auto
+        }
         ttsEnabled = defaults.bool(forKey: Self.ttsKey)
         reviewVoiceBeforeSend = defaults.bool(forKey: Self.reviewVoiceKey)
         loadProfileQuickPrompts()
@@ -168,6 +177,9 @@ public final class AppStore {
 
     public func startLiveSync() {
         stopLiveSync()
+        if themePreference == .auto {
+            Task { await refreshAutoTheme(force: false) }
+        }
         guard let client = activeClient, isSceneActive else { return }
 
         Task { await refreshAll() }
@@ -583,9 +595,39 @@ public final class AppStore {
 
     public func setTheme(_ next: AipaThemeId) {
         themeId = next
+        themePreference = AipaThemePreference(rawValue: next.rawValue) ?? .auto
+        autoWeatherSummary = nil
         defaults.set(next.rawValue, forKey: Self.themeKey)
+        defaults.set(themePreference.rawValue, forKey: Self.themePreferenceKey)
         syncWatchContext()
         syncLiveActivity()
+    }
+
+    public func setThemePreference(_ pref: AipaThemePreference) {
+        themePreference = pref
+        defaults.set(pref.rawValue, forKey: Self.themePreferenceKey)
+        if pref == .auto {
+            Task { await refreshAutoTheme(force: true) }
+        } else if let direct = AipaThemeId(rawValue: pref.rawValue) {
+            themeId = direct
+            autoWeatherSummary = nil
+            defaults.set(direct.rawValue, forKey: Self.themeKey)
+            syncWatchContext()
+            syncLiveActivity()
+        }
+    }
+
+    public func refreshAutoTheme(force: Bool = false) async {
+        guard themePreference == .auto else { return }
+        let resolved = await AutoThemeCoordinator.shared.resolve(forceRefresh: force)
+        guard themePreference == .auto else { return }
+        autoWeatherSummary = resolved.summary
+        if themeId != resolved.themeId {
+            themeId = resolved.themeId
+            defaults.set(resolved.themeId.rawValue, forKey: Self.themeKey)
+            syncWatchContext()
+            syncLiveActivity()
+        }
     }
 
     public func setTTSEnabled(_ enabled: Bool) {

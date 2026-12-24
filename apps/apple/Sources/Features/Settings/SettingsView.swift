@@ -48,14 +48,66 @@ struct SettingsView: View {
                 }
 
                 Section("Tema visual") {
-                    Picker("Paleta", selection: Binding(
-                        get: { store.themeId },
-                        set: { store.setTheme($0) }
+                    Picker("Ambiente", selection: Binding(
+                        get: { store.themePreference },
+                        set: { store.setThemePreference($0) }
                     )) {
-                        ForEach(AipaThemeId.allCases) { id in
-                            Text(id.displayName).tag(id)
+                        ForEach(AipaThemePreference.allCases) { pref in
+                            Text(pref.displayName).tag(pref)
                         }
                     }
+
+                    if store.themePreference == .auto {
+                        HStack {
+                            Label(
+                                store.autoWeatherSummary ?? "Ajustando segun hora y clima...",
+                                systemImage: "cloud.sun.fill"
+                            )
+                            .font(.caption)
+                            .foregroundStyle(palette.textSecondary)
+                            Spacer()
+                            Button("Actualizar") {
+                                Task { await store.refreshAutoTheme(force: true) }
+                            }
+                            .font(.caption.weight(.semibold))
+                        }
+                    }
+
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 10) {
+                            ForEach(AipaThemeId.allCases) { id in
+                                let selected = store.themeId == id
+                                Button {
+                                    store.setTheme(id)
+                                } label: {
+                                    ZStack(alignment: .bottomLeading) {
+                                        Image(id.wallpaperAssetName)
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: 92, height: 62)
+                                            .clipShape(.rect(cornerRadius: 12))
+                                        LinearGradient(
+                                            colors: [.clear, .black.opacity(0.65)],
+                                            startPoint: .top,
+                                            endPoint: .bottom
+                                        )
+                                        .clipShape(.rect(cornerRadius: 12))
+                                        Text(id.displayName)
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(.white)
+                                            .padding(6)
+                                    }
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12)
+                                            .stroke(selected ? palette.accentPrimary : .clear, lineWidth: 2)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    .scrollIndicators(.hidden)
                 }
 
                 Section("Voz y sintesis") {
