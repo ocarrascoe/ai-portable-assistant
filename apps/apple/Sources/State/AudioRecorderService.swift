@@ -7,6 +7,7 @@ import Observation
 public final class AudioRecorderService {
     public var isRecording = false
     public var isTranscribing = false
+    public var recordingStartedAt: Date?
     public var errorText: String?
 
     @ObservationIgnored private var recorder: AVAudioRecorder?
@@ -52,6 +53,7 @@ public final class AudioRecorderService {
             }
             recorder = rec
             currentURL = url
+            recordingStartedAt = Date()
             isRecording = true
             return true
         } catch {
@@ -64,6 +66,7 @@ public final class AudioRecorderService {
         recorder?.stop()
         recorder = nil
         isRecording = false
+        recordingStartedAt = nil
         let url = currentURL
         currentURL = nil
         return url
@@ -74,6 +77,7 @@ public final class AudioRecorderService {
         recorder?.stop()
         recorder = nil
         isRecording = false
+        recordingStartedAt = nil
         if let url = currentURL {
             try? FileManager.default.removeItem(at: url)
             currentURL = nil

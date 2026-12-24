@@ -70,6 +70,9 @@ struct HomeGalaxyView: View {
             .navigationTitle(store.assistantName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    profileSwitcherMenu
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         Task { await store.refreshAll() }
@@ -86,6 +89,60 @@ struct HomeGalaxyView: View {
                 }
             }
         }
+    }
+
+    private var profileSwitcherMenu: some View {
+        Menu {
+            if !store.profiles.isEmpty {
+                Section("Perfiles") {
+                    ForEach(store.profiles) { profile in
+                        Button {
+                            if profile.id != store.activeProfile?.id {
+                                store.selectProfile(profile.id)
+                            }
+                        } label: {
+                            if profile.id == store.activeProfile?.id {
+                                Label(
+                                    "\(profile.assistantName) (\(profile.profile.shortLabel))",
+                                    systemImage: "checkmark"
+                                )
+                            } else {
+                                Text("\(profile.assistantName) (\(profile.profile.shortLabel))")
+                            }
+                        }
+                    }
+                }
+                Divider()
+            }
+            Button {
+                store.showOnboarding = true
+            } label: {
+                Label("Anadir perfil", systemImage: "plus.circle")
+            }
+            Button {
+                store.selectedTab = .settings
+            } label: {
+                Label("Gestionar perfiles", systemImage: "gearshape")
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(
+                    systemName: store.activeProfile?.profile.isEnterpriseSafe == true
+                        ? "building.2.fill"
+                        : "person.crop.circle.fill"
+                )
+                .font(.caption.weight(.semibold))
+                Text(store.activeProfile?.profile.shortLabel ?? "Perfil")
+                    .font(.caption.weight(.semibold))
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+            }
+            .foregroundStyle(palette.textPrimary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(palette.card.opacity(0.65), in: Capsule())
+        }
+        .accessibilityLabel("Cambiar perfil")
     }
 
     private var ambientBackdrop: some View {
@@ -230,9 +287,16 @@ struct HomeGalaxyView: View {
             }
 
             VStack(spacing: 10) {
-                Text(orbStateLabel)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(palette.textPrimary)
+                HStack(spacing: 8) {
+                    Text(orbStateLabel)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(palette.textPrimary)
+                    if recorder.isRecording, let startedAt = recorder.recordingStartedAt {
+                        Text(startedAt, style: .timer)
+                            .font(.subheadline.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(palette.listening)
+                    }
+                }
 
                 if recorder.isRecording {
                     recordingControlsRow
@@ -249,9 +313,22 @@ struct HomeGalaxyView: View {
                     .padding(.vertical, 8)
                     .background(palette.card.opacity(0.65), in: Capsule())
                 } else if let activeProfile = store.activeProfile {
-                    Text("\(activeProfile.profile.displayLabel) · \(activeProfile.agentProvider.capitalized)")
-                        .font(.caption)
-                        .foregroundStyle(palette.textSecondary)
+                    HStack(spacing: 8) {
+                        Text("\(activeProfile.profile.displayLabel) · \(activeProfile.agentProvider.capitalized)")
+                            .font(.caption)
+                            .foregroundStyle(palette.textSecondary)
+                        if store.hasActiveAgents {
+                            let running = store.sessions.filter(\.isRunning).count
+                            if running > 0 {
+                                Text("\(running) activo(s)")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(palette.working)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(palette.working.opacity(0.14), in: Capsule())
+                            }
+                        }
+                    }
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: recorder.isRecording)
