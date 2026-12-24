@@ -15,7 +15,7 @@ import type { AipaBrokerClient, SavedAttachment } from '../../api/aipaClient';
 import type { QuickPromptChip } from '../../services/quickPromptsHelpers';
 import { useAppTheme } from '../../theme/useAppTheme';
 import type { VoiceClipHistoryItem } from '../../voice/voiceClipHistory';
-import { CameraIcon, CloseIcon, MicIcon, PlusIcon, SendIcon } from '../icons';
+import { CameraIcon, CloseIcon, FileTextIcon, ImageIcon, MicIcon, PlusIcon, SendIcon } from '../icons';
 import { QuickPromptChipsBar } from './QuickPromptChipsBar';
 import { VoiceClipRetryBar } from './VoiceClipRetryBar';
 
@@ -226,9 +226,11 @@ export const TranscriptFooter: React.FC<Props> = ({
             <Text style={[s.attachMenuText, { color: appTheme.colors.textPrimary }]}>Camara</Text>
           </TouchableOpacity>
           <TouchableOpacity onPress={() => void handleGallery()} style={s.attachMenuItem}>
+            <ImageIcon size={15} color={appTheme.colors.accentPrimary} />
             <Text style={[s.attachMenuText, { color: appTheme.colors.textPrimary }]}>Galeria</Text>
           </TouchableOpacity>
           <TouchableOpacity onPress={() => void handleDocument()} style={s.attachMenuItem}>
+            <FileTextIcon size={15} color={appTheme.colors.accentPrimary} />
             <Text style={[s.attachMenuText, { color: appTheme.colors.textPrimary }]}>Documento</Text>
           </TouchableOpacity>
         </View>

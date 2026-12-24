@@ -1066,6 +1066,25 @@ const AipaMainScreen: React.FC = () => {
                 await client?.transitionTrackerItem(itemId, 'Done');
               })
             }
+            onRunTaskAction={async (item, action) => {
+              const targetSessionId = selectedSessionId ?? anchorSessionId;
+              if (!client || !targetSessionId) {
+                setStatusNotice('Selecciona primero una conversacion para enviar la accion.');
+                return;
+              }
+              const prompt =
+                action === 'tests'
+                  ? `Ejecuta los tests y verifica el estado de la tarea ${item.key}: ${item.summary}.`
+                  : action === 'rethink'
+                    ? `Repiensa el enfoque de la tarea ${item.key} (${item.summary}) y propone mejoras o alternativas antes de implementar.`
+                    : `Desglosa la tarea ${item.key} (${item.summary}) en subtareas atomicas ordenadas por prioridad para ir avanzando paso a paso.`;
+              await withBusyAction(async () => {
+                await client.sendMessage(targetSessionId, prompt);
+                setActiveModal(null);
+                setSelectedSessionId(targetSessionId);
+                setTranscriptOpen(true);
+              });
+            }}
           />
         ) : (
           <View

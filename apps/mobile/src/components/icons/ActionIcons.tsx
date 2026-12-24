@@ -211,3 +211,26 @@ export const BookOpenIcon: React.FC<IconProps> = ({ size = 15, color = '#86b083'
   </Svg>
 );
 
+export const ImageIcon: React.FC<IconProps> = ({ size = 16, color = '#94a3b8' }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Rect x="3" y="3" width="18" height="18" rx="2" stroke={color} strokeWidth="1.8" />
+    <Circle cx="8.5" cy="8.5" r="1.5" fill={color} />
+    <Path d="M21 15L16 10L5 21" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+  </Svg>
+);
+
+export const FileTextIcon: React.FC<IconProps> = ({ size = 16, color = '#94a3b8' }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M14 2H6A2 2 0 0 0 4 4V20A2 2 0 0 0 6 22H18A2 2 0 0 0 20 20V8L14 2Z"
+      stroke={color}
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <Path d="M14 2V8H20" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    <Line x1="8" y1="13" x2="16" y2="13" stroke={color} strokeWidth="1.8" strokeLinecap="round" />
+    <Line x1="8" y1="17" x2="13" y2="17" stroke={color} strokeWidth="1.8" strokeLinecap="round" />
+  </Svg>
+);
+

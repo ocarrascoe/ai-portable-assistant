@@ -21,6 +21,8 @@ export {
   SettingsIcon,
   PlusIcon,
   CameraIcon,
+  ImageIcon,
+  FileTextIcon,
   SpeakerIcon,
   SpeakerOffIcon,
   StopSquareIcon,

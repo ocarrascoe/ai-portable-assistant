@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { TrackerItem } from '../api/aipaClient';
 import type { AppTheme } from '../theme/themes';
 import { RefreshIcon } from './icons';
+
+export type TaskQuickAction = 'tests' | 'rethink' | 'breakdown';
 
 interface TrackersViewProps {
   theme: AppTheme;
@@ -12,9 +14,11 @@ interface TrackersViewProps {
   onRefresh?: () => void;
   onDispatchItem: (itemId: string) => Promise<void>;
   onMarkDone: (itemId: string) => Promise<void>;
+  onDiscardItem?: (itemId: string) => Promise<void>;
+  onRunTaskAction?: (item: TrackerItem, action: TaskQuickAction) => Promise<void>;
 }
 
-type StatusBucket = 'active' | 'pending' | 'done' | 'all';
+type StatusBucket = 'all' | 'active' | 'pending' | 'done';
 
 function inferProjectGroup(item: TrackerItem): string {
   const prefix = item.key.split('-')[0]?.trim();
@@ -23,10 +27,21 @@ function inferProjectGroup(item: TrackerItem): string {
 
 function classifyStatus(status: string): 'pending' | 'in_progress' | 'done' {
   const low = status.toLowerCase();
-  if (low.includes('done') || low.includes('hech') || low.includes('complet') || low.includes('closed')) {
+  if (
+    low.includes('done') ||
+    low.includes('hech') ||
+    low.includes('complet') ||
+    low.includes('closed') ||
+    low.includes('descart')
+  ) {
     return 'done';
   }
-  if (low.includes('progress') || low.includes('progres') || low.includes('curso') || low.includes('doing')) {
+  if (
+    low.includes('progress') ||
+    low.includes('progres') ||
+    low.includes('curso') ||
+    low.includes('doing')
+  ) {
     return 'in_progress';
   }
   return 'pending';
@@ -40,9 +55,12 @@ export const TrackersView: React.FC<TrackersViewProps> = ({
   onRefresh,
   onDispatchItem,
   onMarkDone,
+  onDiscardItem,
+  onRunTaskAction,
 }) => {
   const [projectFilter, setProjectFilter] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<StatusBucket>('active');
+  const [statusFilter, setStatusFilter] = useState<StatusBucket>('all');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const projects = useMemo(
     () => Array.from(new Set(items.map(inferProjectGroup))).sort(),
@@ -64,11 +82,27 @@ export const TrackersView: React.FC<TrackersViewProps> = ({
     [items, projectFilter, statusFilter],
   );
 
+  const confirmDiscard = (item: TrackerItem) => {
+    const handler = onDiscardItem ?? onMarkDone;
+    Alert.alert(
+      'Descartar tarea',
+      `Se marcara "${item.key}: ${item.summary}" como cerrada/descartada en ${provider}.`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Confirmar',
+          style: 'destructive',
+          onPress: () => void handler(item.id),
+        },
+      ],
+    );
+  };
+
   return (
     <View style={styles.container}>
       <View style={styles.rowBetween}>
-        <Text style={[styles.sectionTitle, { color: theme.colors.textPrimary }]}>
-          Tareas ({provider})
+        <Text style={[styles.sectionTitle, { color: theme.colors.textPrimary }]} numberOfLines={1}>
+          Proyectos y tareas ({provider})
         </Text>
         {onRefresh ? (
           <Pressable
@@ -86,7 +120,7 @@ export const TrackersView: React.FC<TrackersViewProps> = ({
         ) : null}
       </View>
 
-      {projects.length > 1 ? (
+      {projects.length > 0 ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
           {(['all', ...projects] as string[]).map((proj) => {
             const active = projectFilter === proj;
@@ -108,7 +142,7 @@ export const TrackersView: React.FC<TrackersViewProps> = ({
                     { color: active ? theme.colors.activeChipText : theme.colors.textSecondary },
                   ]}
                 >
-                  {proj === 'all' ? 'Todos' : proj}
+                  {proj === 'all' ? `Todos (${projects.length})` : proj}
                 </Text>
               </Pressable>
             );
@@ -119,10 +153,10 @@ export const TrackersView: React.FC<TrackersViewProps> = ({
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
         {(
           [
+            ['all', `Todas (${items.length})`],
             ['active', 'Activas'],
             ['pending', 'Pendientes'],
             ['done', 'Hechas'],
-            ['all', `Todas (${items.length})`],
           ] as Array<[StatusBucket, string]>
         ).map(([key, label]) => {
           const active = statusFilter === key;
@@ -165,66 +199,132 @@ export const TrackersView: React.FC<TrackersViewProps> = ({
       ) : (
         visibleItems.map((item) => {
           const isDone = classifyStatus(item.status) === 'done';
+          const isExpanded = expandedId === item.id;
           return (
             <View
               key={item.id}
               style={[
                 styles.card,
-                { backgroundColor: theme.colors.bgCard, borderColor: theme.colors.borderSubtle },
+                {
+                  backgroundColor: theme.colors.bgCard,
+                  borderColor: isExpanded
+                    ? theme.colors.accentPrimaryBorder
+                    : theme.colors.borderSubtle,
+                },
               ]}
             >
-              <View style={styles.rowBetween}>
-                <Text style={[styles.keyText, { color: theme.colors.accentPrimary }]}>{item.key}</Text>
-                <Text style={[styles.statusText, { color: theme.colors.textSecondary }]}>
-                  {item.status} · {item.priority}
-                </Text>
-              </View>
-              <Text style={[styles.summaryText, { color: theme.colors.textPrimary }]}>
-                {item.summary}
-              </Text>
-              {item.description ? (
-                <Text
-                  style={[styles.mutedText, { color: theme.colors.textSecondary }]}
-                  numberOfLines={2}
-                >
-                  {item.description}
-                </Text>
-              ) : null}
-
-              <View style={styles.actionsRow}>
-                <Pressable
-                  onPress={() => void onDispatchItem(item.id)}
-                  disabled={busy}
-                  style={[
-                    styles.actionBtn,
-                    {
-                      backgroundColor: theme.colors.activeChipBg,
-                      borderColor: theme.colors.activeChipBorder,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.actionBtnText, { color: theme.colors.activeChipText }]}>
-                    Despachar
+              <Pressable
+                onPress={() => setExpandedId(isExpanded ? null : item.id)}
+                accessibilityRole="button"
+                accessibilityLabel={`Ver detalle de ${item.key}`}
+                style={styles.cardHeaderPress}
+              >
+                <View style={styles.rowBetween}>
+                  <Text style={[styles.keyText, { color: theme.colors.accentPrimary }]}>
+                    {item.key}
                   </Text>
-                </Pressable>
-                {!isDone ? (
-                  <Pressable
-                    onPress={() => void onMarkDone(item.id)}
-                    disabled={busy}
-                    style={[
-                      styles.actionBtn,
-                      {
-                        backgroundColor: theme.colors.bgElevated,
-                        borderColor: theme.colors.borderSubtle,
-                      },
-                    ]}
+                  <Text style={[styles.statusText, { color: theme.colors.textSecondary }]}>
+                    {item.status} · {item.priority}
+                  </Text>
+                </View>
+                <Text style={[styles.summaryText, { color: theme.colors.textPrimary }]}>
+                  {item.summary}
+                </Text>
+                {item.description ? (
+                  <Text
+                    style={[styles.mutedText, { color: theme.colors.textSecondary }]}
+                    numberOfLines={isExpanded ? undefined : 2}
                   >
-                    <Text style={[styles.actionBtnText, { color: theme.colors.textPrimary }]}>
-                      Completar
-                    </Text>
-                  </Pressable>
+                    {item.description}
+                  </Text>
                 ) : null}
-              </View>
+                <Text style={[styles.detailHint, { color: theme.colors.textMuted }]}>
+                  {isExpanded ? 'Ocultar detalle' : 'Tocar para ver detalle y acciones rapidas'}
+                </Text>
+              </Pressable>
+
+              {isExpanded ? (
+                <View style={styles.quickActionsWrap}>
+                  {onRunTaskAction ? (
+                    <View style={styles.quickChipsRow}>
+                      {(
+                        [
+                          ['tests', 'Correr tests'],
+                          ['rethink', 'Repensar'],
+                          ['breakdown', 'Desglosar tareas'],
+                        ] as Array<[TaskQuickAction, string]>
+                      ).map(([action, label]) => (
+                        <Pressable
+                          key={action}
+                          onPress={() => void onRunTaskAction(item, action)}
+                          disabled={busy}
+                          style={[
+                            styles.quickChip,
+                            {
+                              backgroundColor: theme.colors.accentPrimarySoft,
+                              borderColor: theme.colors.accentPrimaryBorder,
+                            },
+                          ]}
+                        >
+                          <Text style={[styles.quickChipText, { color: theme.colors.accentPrimary }]}>
+                            {label}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  ) : null}
+
+                  <View style={styles.actionsRow}>
+                    <Pressable
+                      onPress={() => void onDispatchItem(item.id)}
+                      disabled={busy}
+                      style={[
+                        styles.actionBtn,
+                        {
+                          backgroundColor: theme.colors.activeChipBg,
+                          borderColor: theme.colors.activeChipBorder,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.actionBtnText, { color: theme.colors.activeChipText }]}>
+                        Despachar
+                      </Text>
+                    </Pressable>
+                    {!isDone ? (
+                      <Pressable
+                        onPress={() => void onMarkDone(item.id)}
+                        disabled={busy}
+                        style={[
+                          styles.actionBtn,
+                          {
+                            backgroundColor: theme.colors.bgElevated,
+                            borderColor: theme.colors.borderSubtle,
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.actionBtnText, { color: theme.colors.textPrimary }]}>
+                          Completar
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                    <Pressable
+                      onPress={() => confirmDiscard(item)}
+                      disabled={busy}
+                      style={[
+                        styles.actionBtn,
+                        {
+                          backgroundColor: theme.colors.dangerBg,
+                          borderColor: theme.colors.dangerBorder,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.actionBtnText, { color: theme.colors.danger }]}>
+                        Cerrar
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : null}
             </View>
           );
         })
@@ -235,7 +335,7 @@ export const TrackersView: React.FC<TrackersViewProps> = ({
 
 const styles = StyleSheet.create({
   container: { gap: 10 },
-  sectionTitle: { fontSize: 16, fontWeight: '700' },
+  sectionTitle: { flex: 1, flexShrink: 1, fontSize: 16, fontWeight: '700' },
   refreshBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -244,6 +344,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 10,
     borderWidth: 1,
+    flexShrink: 0,
   },
   refreshText: { fontSize: 12, fontWeight: '700' },
   chipsRow: { gap: 6, paddingVertical: 2 },
@@ -262,19 +363,32 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     gap: 8,
   },
+  cardHeaderPress: { gap: 6 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   keyText: { fontSize: 12, fontWeight: '700' },
-  statusText: { fontSize: 12, fontWeight: '600' },
+  statusText: { fontSize: 12, fontWeight: '600', flexShrink: 1 },
   summaryText: { fontSize: 15, fontWeight: '700' },
-  mutedText: { fontSize: 13 },
-  actionsRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
+  mutedText: { fontSize: 13, lineHeight: 18 },
+  detailHint: { fontSize: 11.5, marginTop: 2 },
+  quickActionsWrap: { gap: 8, marginTop: 4 },
+  quickChipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  quickChip: {
+    minHeight: 36,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  quickChipText: { fontSize: 12, fontWeight: '700' },
+  actionsRow: { flexDirection: 'row', gap: 8 },
   actionBtn: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 42,
     borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 6,
   },
-  actionBtnText: { fontSize: 13, fontWeight: '700' },
+  actionBtnText: { fontSize: 12.5, fontWeight: '700' },
 });
