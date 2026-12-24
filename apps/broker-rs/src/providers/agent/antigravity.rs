@@ -63,6 +63,7 @@ struct CachedSessionMeta {
 pub struct AntigravityProvider {
     discovery: DiscoveryOptions,
     allowed_workspaces: Vec<PathBuf>,
+    models_file_path: PathBuf,
     client: Client,
     pending_cache: RwLock<HashMap<String, CachedInteraction>>,
     session_meta_cache: RwLock<HashMap<String, CachedSessionMeta>>,
@@ -94,7 +95,7 @@ impl AntigravityProvider {
     /// Construct an Antigravity provider bound to `BrokerConfig` settings.
     #[must_use]
     pub fn from_config(config: &BrokerConfig) -> Self {
-        Self::with_options(
+        let mut provider = Self::with_options(
             DiscoveryOptions {
                 hub_url: None,
                 ls_addr: config.antigravity_ls_addr.clone(),
@@ -102,7 +103,9 @@ impl AntigravityProvider {
                 daemon_dir: config.antigravity_daemon_dir.clone(),
             },
             config.allowed_workspaces.clone(),
-        )
+        );
+        provider.models_file_path = config.models_file_path();
+        provider
     }
 
     /// Construct an Antigravity provider with explicit discovery options and allowed workspaces.
@@ -116,6 +119,7 @@ impl AntigravityProvider {
         Self {
             discovery,
             allowed_workspaces,
+            models_file_path: default_models_file_path(),
             client,
             pending_cache: RwLock::new(HashMap::new()),
             session_meta_cache: RwLock::new(HashMap::new()),
@@ -308,14 +312,14 @@ impl AntigravityProvider {
                 self.discovery
                     .daemon_dir
                     .is_none()
-                    .then(|| load_conversation_models(&default_models_file_path()))
+                    .then(|| load_conversation_models(&self.models_file_path))
                     .and_then(|map| map.get(session_id).cloned())
             });
 
         if let Some(ref model_tier) = resolved_model
             && self.discovery.daemon_dir.is_none()
         {
-            let _ = save_conversation_model(&default_models_file_path(), session_id, model_tier);
+            let _ = save_conversation_model(&self.models_file_path, session_id, model_tier);
         }
 
         let mut payload = json!({
@@ -413,7 +417,7 @@ impl AgentProvider for AntigravityProvider {
             .await?;
 
         let models = if self.discovery.daemon_dir.is_none() {
-            load_conversation_models(&default_models_file_path())
+            load_conversation_models(&self.models_file_path)
         } else {
             HashMap::new()
         };
@@ -584,7 +588,7 @@ impl AgentProvider for AntigravityProvider {
         if let Some(ref model) = req.model
             && self.discovery.daemon_dir.is_none()
         {
-            let _ = save_conversation_model(&default_models_file_path(), &cascade_id, model);
+            let _ = save_conversation_model(&self.models_file_path, &cascade_id, model);
         }
 
         Ok(AgentSession {

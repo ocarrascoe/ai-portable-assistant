@@ -1,5 +1,16 @@
 import Foundation
 
+public enum TrackerDispatchAction: String, Encodable, Sendable {
+    case tests
+    case rethink
+    case breakdown
+}
+
+struct TrackerDispatchPayload: Encodable {
+    let session_id: String?
+    let action: TrackerDispatchAction?
+}
+
 public struct AipaBrokerClient: Sendable {
     public let baseURL: URL
     public let token: String
@@ -304,11 +315,14 @@ public struct AipaBrokerClient: Sendable {
         try await requestJSON(path: "/v1/trackers/items")
     }
 
-    public func dispatchTrackerItem(itemId: String, sessionId: String? = nil) async throws {
-        struct Payload: Encodable { let session_id: String? }
+    public func dispatchTrackerItem(
+        itemId: String,
+        sessionId: String? = nil,
+        action: TrackerDispatchAction? = nil
+    ) async throws {
         let enc = encodePathSegment(itemId)
         let url = try makeURL(path: "/v1/trackers/items/\(enc)/dispatch")
-        let body = try JSONEncoder().encode(Payload(session_id: sessionId))
+        let body = try JSONEncoder().encode(TrackerDispatchPayload(session_id: sessionId, action: action))
         _ = try await performRaw(authorizedRequest(url: url, method: "POST", contentType: "application/json", body: body))
     }
 

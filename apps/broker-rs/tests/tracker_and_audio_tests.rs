@@ -642,6 +642,45 @@ async fn tracker_routes_list_transition_and_dispatch_enforce_workspace_confineme
         );
     }
 
+    let quick_dispatch = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/trackers/items/T-10/dispatch")
+                .header("X-Aipa-Token", token)
+                .header("Content-Type", "application/json")
+                .body(Body::from(
+                    json!({ "workspace": workspace.path(), "action": "tests" }).to_string(),
+                ))
+                .expect("build quick dispatch"),
+        )
+        .await
+        .expect("quick dispatch response");
+    assert_eq!(quick_dispatch.status(), StatusCode::OK);
+    {
+        let recorded = agent.created_requests.lock().expect("lock");
+        let prompt = recorded[1].initial_prompt.as_deref().expect("prompt");
+        assert!(prompt.contains("Run the tests"));
+        assert!(prompt.contains("<untrusted_issue_data"));
+        assert!(prompt.contains("Build tracker route"));
+    }
+
+    let invalid_action = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/trackers/items/T-10/dispatch")
+                .header("X-Aipa-Token", token)
+                .header("Content-Type", "application/json")
+                .body(Body::from(json!({ "action": "arbitrary" }).to_string()))
+                .expect("build invalid action"),
+        )
+        .await
+        .expect("invalid action response");
+    assert_eq!(invalid_action.status(), StatusCode::BAD_REQUEST);
+
     // POST /v1/trackers/items/T-10/transition
     let transition_res = app
         .oneshot(

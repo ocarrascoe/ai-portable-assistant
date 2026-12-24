@@ -568,9 +568,14 @@ pub fn enrich_sessions_metadata(
     db_path: &Path,
     brain_dir: &Path,
     annotations_path: &Path,
+    antigravity_enabled: bool,
 ) {
     let annotations = load_session_annotations(annotations_path);
-    let needs_db_preview = sessions.iter().any(|s| s.preview.is_none());
+    let needs_db_preview = antigravity_enabled
+        && sessions.iter().any(|s| {
+            s.preview.is_none()
+                && crate::config::normalize_agent_id(&s.provider) == Some("antigravity")
+        });
     let db_previews = if needs_db_preview {
         read_db_preview_map(db_path)
     } else {
@@ -595,12 +600,15 @@ pub fn enrich_sessions_metadata(
                 session.archived = a;
             }
         }
-        if session.preview.is_none()
+        let is_antigravity = antigravity_enabled
+            && crate::config::normalize_agent_id(&session.provider) == Some("antigravity");
+        if is_antigravity
+            && session.preview.is_none()
             && let Some(raw_db_prev) = db_previews.get(&session.id)
         {
             session.preview = clean_concise_preview(raw_db_prev, &session.title, 180);
         }
-        if session.preview.is_none() && !session.is_subagent && log_peeks < 12 {
+        if is_antigravity && session.preview.is_none() && !session.is_subagent && log_peeks < 12 {
             log_peeks += 1;
             session.preview =
                 extract_latest_preview_from_log(brain_dir, &session.id, &session.title);
@@ -1120,6 +1128,50 @@ pub fn read_session_attachment(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn antigravity_previews_never_enrich_other_providers() {
+        let dir = tempfile::tempdir().unwrap();
+        let log_dir = dir.path().join("same/.system_generated/logs");
+        fs::create_dir_all(&log_dir).unwrap();
+        fs::write(
+            log_dir.join("transcript.jsonl"),
+            r#"{"source":"MODEL","content":"Private Antigravity content"}"#,
+        )
+        .unwrap();
+        let session = |provider: &str| -> AgentSession {
+            serde_json::from_value(serde_json::json!({
+                "id": "same",
+                "title": "Session",
+                "workspace": "/tmp",
+                "status": "idle",
+                "provider": provider,
+            }))
+            .unwrap()
+        };
+        let mut sessions = vec![session("copilot"), session("antigravity")];
+        enrich_sessions_metadata(
+            &mut sessions,
+            &dir.path().join("missing.db"),
+            dir.path(),
+            &dir.path().join("annotations.json"),
+            true,
+        );
+        assert_eq!(sessions[0].preview, None);
+        assert_eq!(
+            sessions[1].preview.as_deref(),
+            Some("Private Antigravity content")
+        );
+        let mut disabled = vec![session("antigravity")];
+        enrich_sessions_metadata(
+            &mut disabled,
+            &dir.path().join("missing.db"),
+            dir.path(),
+            &dir.path().join("annotations.json"),
+            false,
+        );
+        assert_eq!(disabled[0].preview, None);
+    }
 
     #[test]
     fn clean_concise_preview_strips_markdown_and_avoids_duplicate_title() {

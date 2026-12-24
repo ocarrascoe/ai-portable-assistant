@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { profileStorageKey } from '../store/profileStorageKey';
 import {
   MAX_VOICE_HISTORY_ITEMS,
   mergeVoiceClipEntry,
@@ -7,61 +8,49 @@ import {
 
 export * from './voiceClipHelpers';
 
-const HISTORY_KEY = 'aipa_voice_clip_history_v1';
+const HISTORY_KEY_PREFIX = 'aipa_voice_clip_history_v2';
 
 interface StoreLike {
   getItemAsync?: (key: string) => Promise<string | null>;
   setItemAsync?: (key: string, val: string) => Promise<void>;
 }
 
-function getSecureStore(): StoreLike | null {
+async function getSecureStore(): Promise<StoreLike | null> {
   if (Platform.OS === 'web') return null;
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    return require('expo-secure-store') as StoreLike;
-  } catch {
-    return null;
-  }
+  return import('expo-secure-store');
 }
 
-export async function loadVoiceClipHistory(): Promise<VoiceClipHistoryItem[]> {
-  const store = getSecureStore();
+export async function loadVoiceClipHistory(profileId: string): Promise<VoiceClipHistoryItem[]> {
+  const key = profileStorageKey(HISTORY_KEY_PREFIX, profileId);
+  const store = await getSecureStore();
   if (!store?.getItemAsync) return [];
-  try {
-    const raw = await store.getItemAsync(HISTORY_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as VoiceClipHistoryItem[]) : [];
-  } catch {
-    return [];
-  }
+  const raw = await store.getItemAsync(key);
+  if (!raw) return [];
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed)) throw new Error('Voice history has an invalid format.');
+  return parsed as VoiceClipHistoryItem[];
 }
 
-export async function saveVoiceClipHistory(items: VoiceClipHistoryItem[]): Promise<void> {
-  const store = getSecureStore();
+export async function saveVoiceClipHistory(profileId: string, items: VoiceClipHistoryItem[]): Promise<void> {
+  const key = profileStorageKey(HISTORY_KEY_PREFIX, profileId);
+  const store = await getSecureStore();
   if (!store?.setItemAsync) return;
-  try {
-    await store.setItemAsync(
-      HISTORY_KEY,
-      JSON.stringify(items.slice(0, MAX_VOICE_HISTORY_ITEMS)),
-    );
-  } catch {
-    // Ignore storage failures cleanly.
-  }
+  await store.setItemAsync(key, JSON.stringify(items.slice(0, MAX_VOICE_HISTORY_ITEMS)));
 }
 
 export async function recordVoiceClipHistory(
+  profileId: string,
   entry: VoiceClipHistoryItem,
 ): Promise<VoiceClipHistoryItem[]> {
-  const current = await loadVoiceClipHistory();
+  const current = await loadVoiceClipHistory(profileId);
   const next = mergeVoiceClipEntry(current, entry);
-  await saveVoiceClipHistory(next);
+  await saveVoiceClipHistory(profileId, next);
   return next;
 }
 
-export async function deleteVoiceClipHistory(id: string): Promise<VoiceClipHistoryItem[]> {
-  const current = await loadVoiceClipHistory();
+export async function deleteVoiceClipHistory(profileId: string, id: string): Promise<VoiceClipHistoryItem[]> {
+  const current = await loadVoiceClipHistory(profileId);
   const next = current.filter((item) => item.id !== id);
-  await saveVoiceClipHistory(next);
+  await saveVoiceClipHistory(profileId, next);
   return next;
 }

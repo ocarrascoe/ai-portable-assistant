@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppState,
+  Alert,
   Linking,
   Pressable,
   StyleSheet,
@@ -58,7 +59,7 @@ import {
   type QuickPromptChip,
 } from './services/quickPromptsHelpers';
 import { loadQuickPrompts, saveQuickPrompts } from './services/quickPromptsStore';
-import { resolveAssistantName, useProfileStore } from './store/useProfileStore';
+import { profileStore, resolveAssistantName, useProfileStore } from './store/useProfileStore';
 import { resolveTheme } from './theme/themes';
 import { useVoiceCapture } from './voice/useVoiceCapture';
 import {
@@ -67,7 +68,7 @@ import {
   recordVoiceClipHistory,
   type VoiceClipHistoryItem,
 } from './voice/voiceClipHistory';
-import { buildRoutineWatchSyncPayload } from './watch/watchSyncPayload';
+import { buildEmptyWatchSyncPayload, buildRoutineWatchSyncPayload } from './watch/watchSyncPayload';
 
 type ActiveModal =
   | null
@@ -80,14 +81,71 @@ type ActiveModal =
   | 'themePicker';
 
 export function App(): React.ReactElement {
+  const profileEpoch = useProfileStore((s) => s.profileEpoch);
+  const activeProfileId = useProfileStore((s) => s.activeProfileId);
+  const profiles = useProfileStore((s) => s.profiles);
+  const themeId = useProfileStore((s) => s.themeId);
+  const [wizardVisible, setWizardVisible] = useState(false);
+  const [pendingPairUri, setPendingPairUri] = useState<string | null>(null);
+  const [requestedSession, setRequestedSession] = useState<{ epoch: number; sessionId: string } | null>(null);
+  const clearRequestedSession = useCallback(() => setRequestedSession(null), []);
+
+  useEffect(() => {
+    const handleUrl = (url: string | null | undefined) => {
+      if (!url) return;
+      if (url.startsWith('aipa://pair')) {
+        setPendingPairUri(url);
+        setWizardVisible(true);
+        return;
+      }
+      if (!url.startsWith('aipa://session/')) return;
+      try {
+        const parsed = new URL(url);
+        const state = profileStore.getState();
+        const sessionId = decodeURIComponent(parsed.pathname.replace(/^\/+/, '')).trim();
+        if (sessionId && state.activeProfileId && parsed.searchParams.get('profileId') === state.activeProfileId) {
+          setRequestedSession({ epoch: state.profileEpoch, sessionId });
+        } else {
+          Alert.alert('Selecciona el chat', 'Este enlace no identifica el perfil activo. Abre la conversacion manualmente.');
+        }
+      } catch {
+        Alert.alert('Enlace invalido', 'No se pudo abrir la conversacion.');
+      }
+    };
+    void Linking.getInitialURL().then(handleUrl);
+    const sub = Linking.addEventListener('url', ({ url }) => handleUrl(url));
+    return () => sub.remove();
+  }, []);
   return (
     <SafeAreaProvider>
-      <AipaMainScreen />
+      <AipaMainScreen
+        key={profileEpoch}
+        profileEpoch={profileEpoch}
+        setWizardVisible={setWizardVisible}
+        setPendingPairUri={setPendingPairUri}
+        requestedSession={requestedSession}
+        clearRequestedSession={clearRequestedSession}
+      />
+      <OnboardingWizardModal
+        visible={wizardVisible}
+        theme={resolveTheme(themeId)}
+        initialPairingUri={pendingPairUri}
+        canDismiss={profiles.some((profile) => profile.id === activeProfileId)}
+        onClose={() => setWizardVisible(false)}
+        onPaired={() => setPendingPairUri(null)}
+        onOpenSession={(session) => setRequestedSession({ epoch: profileStore.getState().profileEpoch, sessionId: session.id })}
+      />
     </SafeAreaProvider>
   );
 }
 
-const AipaMainScreen: React.FC = () => {
+const AipaMainScreen: React.FC<{
+  profileEpoch: number;
+  setWizardVisible: (visible: boolean) => void;
+  setPendingPairUri: (uri: string | null) => void;
+  requestedSession: { epoch: number; sessionId: string } | null;
+  clearRequestedSession: () => void;
+}> = ({ profileEpoch, setWizardVisible, setPendingPairUri, requestedSession, clearRequestedSession }) => {
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
   const isTablet = Math.min(width, height) >= 700 || width >= 900;
@@ -115,14 +173,12 @@ const AipaMainScreen: React.FC = () => {
 
   const appTheme = resolveTheme(themeId);
   const activeProfile = useMemo(
-    () => profiles.find((p) => p.id === activeProfileId) ?? profiles[0] ?? null,
+    () => profiles.find((p) => p.id === activeProfileId) ?? null,
     [profiles, activeProfileId],
   );
   const assistantName = resolveAssistantName(activeProfile);
   const anchorSessionId = activeProfile?.anchorSessionId ?? null;
 
-  const [wizardVisible, setWizardVisible] = useState(false);
-  const [pendingPairUri, setPendingPairUri] = useState<string | null>(null);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [capabilities, setCapabilities] = useState<CapabilitiesResponse | null>(null);
@@ -167,6 +223,10 @@ const AipaMainScreen: React.FC = () => {
   const previousStatusesRef = useRef<Map<string, string>>(new Map());
   const transcriptReqIdRef = useRef(0);
   const transcriptLoadedCountRef = useRef(20);
+  const isCurrentProfile = useCallback(
+    () => profileStore.getState().profileEpoch === profileEpoch,
+    [profileEpoch],
+  );
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {
@@ -193,11 +253,28 @@ const AipaMainScreen: React.FC = () => {
   }, [activeProfile?.id]);
 
   useEffect(() => {
-    void hydrate();
-    void loadQuickPrompts().then(setQuickPrompts);
-    void loadVoiceClipHistory().then(setVoiceHistory);
+    if (!hydrated) void hydrate();
     void loadTtsPreference().then(setTtsEnabled);
-  }, [hydrate]);
+    return () => stopSpeech();
+  }, [hydrate, hydrated]);
+
+  useEffect(() => {
+    if (!activeProfile) return;
+    void loadQuickPrompts(activeProfile.id)
+      .then((prompts) => {
+        if (isCurrentProfile()) setQuickPrompts(prompts);
+      })
+      .catch((err: unknown) => {
+        if (isCurrentProfile()) setErrorBanner(err instanceof Error ? err.message : 'No se pudieron cargar los accesos rapidos.');
+      });
+    void loadVoiceClipHistory(activeProfile.id)
+      .then((history) => {
+        if (isCurrentProfile()) setVoiceHistory(history);
+      })
+      .catch((err: unknown) => {
+        if (isCurrentProfile()) setErrorBanner(err instanceof Error ? err.message : 'No se pudo cargar el historial de voz.');
+      });
+  }, [activeProfile?.id, isCurrentProfile]);
 
   useEffect(() => {
     if (hydrated && !activeProfile) {
@@ -216,30 +293,6 @@ const AipaMainScreen: React.FC = () => {
     const t = setTimeout(() => setStatusNotice(null), 4000);
     return () => clearTimeout(t);
   }, [statusNotice]);
-
-  useEffect(() => {
-    const handleUrl = (url: string | null | undefined) => {
-      if (!url) return;
-      if (url.startsWith('aipa://pair')) {
-        setPendingPairUri(url);
-        setWizardVisible(true);
-        return;
-      }
-      if (url.startsWith('aipa://session/')) {
-        const rawId = url.slice('aipa://session/'.length).split(/[?#]/)[0] ?? '';
-        const sessionId = decodeURIComponent(rawId).trim();
-        if (sessionId) {
-          selectedSessionIdRef.current = sessionId;
-          setSelectedSessionId(sessionId);
-          setTranscriptOpen(true);
-        }
-      }
-    };
-
-    void Linking.getInitialURL().then(handleUrl);
-    const sub = Linking.addEventListener('url', ({ url }) => handleUrl(url));
-    return () => sub.remove();
-  }, []);
 
   const client = useMemo(() => {
     if (!activeProfile) return null;
@@ -281,7 +334,11 @@ const AipaMainScreen: React.FC = () => {
 
   const syncWatchContext = useCallback(
     (currentSessions: AgentSession[]) => {
-      if (!activeProfile) return;
+      if (!isCurrentProfile()) return;
+      if (!activeProfile) {
+        if (hydrated) WatchBridge.syncContext(buildEmptyWatchSyncPayload(appTheme.id));
+        return;
+      }
       const target =
         currentSessions.find((s) => s.id === selectedSessionIdRef.current) ??
         currentSessions[0] ??
@@ -302,8 +359,12 @@ const AipaMainScreen: React.FC = () => {
         setWatchStatusText('Sincronizacion en cola para Apple Watch');
       }
     },
-    [activeProfile, appTheme.id],
+    [activeProfile, appTheme.id, hydrated, isCurrentProfile],
   );
+
+  useEffect(() => {
+    syncWatchContext([]);
+  }, [profileEpoch, syncWatchContext]);
 
   const loadTranscriptFor = useCallback(
     async (sessionId: string, showSpinner = true) => {
@@ -314,14 +375,14 @@ const AipaMainScreen: React.FC = () => {
       try {
         const limit = Math.max(20, transcriptLoadedCountRef.current);
         const res = await client.getTranscript(sessionId, limit, 0);
-        if (transcriptReqIdRef.current !== reqId) return;
+        if (!isCurrentProfile() || transcriptReqIdRef.current !== reqId) return;
         setTranscript(res.messages);
         setTranscriptTotalCount(res.total_count);
         setTranscriptHasMore(res.has_more);
         setTranscriptLiveRunning(res.is_running);
         setTranscriptCurrentAction(res.current_action ?? null);
       } catch (err) {
-        if (transcriptReqIdRef.current !== reqId) return;
+        if (!isCurrentProfile() || transcriptReqIdRef.current !== reqId) return;
         setTranscriptError(
           err instanceof Error ? err.message : 'No se pudo cargar el historial de la sesion.',
         );
@@ -331,7 +392,7 @@ const AipaMainScreen: React.FC = () => {
         }
       }
     },
-    [client],
+    [client, isCurrentProfile],
   );
 
   const loadOlderTranscriptFor = useCallback(
@@ -340,6 +401,7 @@ const AipaMainScreen: React.FC = () => {
       setTranscriptLoadingOlder(true);
       try {
         const res = await client.getTranscript(sessionId, 20, transcript.length);
+        if (!isCurrentProfile()) return;
         setTranscript((prev) => {
           const existingIds = new Set(prev.map((m) => m.id));
           const older = res.messages.filter((m) => !existingIds.has(m.id));
@@ -350,6 +412,7 @@ const AipaMainScreen: React.FC = () => {
         setTranscriptTotalCount(res.total_count);
         setTranscriptHasMore(res.has_more);
       } catch (err) {
+        if (!isCurrentProfile()) return;
         setTranscriptError(
           err instanceof Error ? err.message : 'Error al cargar mensajes anteriores.',
         );
@@ -357,7 +420,7 @@ const AipaMainScreen: React.FC = () => {
         setTranscriptLoadingOlder(false);
       }
     },
-    [client, transcript.length, transcriptLoadingOlder],
+    [client, transcript.length, transcriptLoadingOlder, isCurrentProfile],
   );
 
   const refreshBrokerData = useCallback(async () => {
@@ -370,6 +433,7 @@ const AipaMainScreen: React.FC = () => {
         client.getNotificationHistory(30).catch(() => null),
         client.listWorkspaces().catch(() => null),
       ]);
+      if (!isCurrentProfile()) return;
 
       if (notifResp) setUnreadNotificationsCount(notifResp.unread_count);
       if (wsResp) setWorkspaces(wsResp);
@@ -389,6 +453,7 @@ const AipaMainScreen: React.FC = () => {
           } catch {
             // Keep concise fallback summary if transcript lookup fails.
           }
+          if (!isCurrentProfile()) return;
 
           const wsShort = session.workspace.split('/').pop() || 'workspace';
           const isCurrentlyViewing =
@@ -442,9 +507,11 @@ const AipaMainScreen: React.FC = () => {
       if (resolvedSessionId && transcriptOpen) {
         await loadTranscriptFor(resolvedSessionId, false);
       }
+      if (!isCurrentProfile()) return;
 
       if (caps.features.trackers) {
         const trackerResp = await client.listTrackerItems();
+        if (!isCurrentProfile()) return;
         setTrackerProvider(trackerResp.provider);
         setTrackerItems(trackerResp.items);
       } else {
@@ -454,11 +521,12 @@ const AipaMainScreen: React.FC = () => {
 
       syncWatchContext(fetchedSessions);
     } catch (err) {
+      if (!isCurrentProfile()) return;
       setErrorBanner(err instanceof Error ? err.message : 'Error al consultar el broker.');
     } finally {
       setRefreshing(false);
     }
-  }, [client, loadTranscriptFor, syncWatchContext, transcriptOpen, anchorSessionId, pinnedSessionIds]);
+  }, [client, loadTranscriptFor, syncWatchContext, transcriptOpen, anchorSessionId, pinnedSessionIds, isCurrentProfile]);
 
   useEffect(() => {
     if (!client || !appActive) return;
@@ -547,9 +615,11 @@ const AipaMainScreen: React.FC = () => {
   }, [galaxy.isAgentWorking, setHasActiveAgents]);
 
   const withBusyAction = async (task: () => Promise<void>) => {
+    if (!isCurrentProfile()) return;
     setBusy(true);
     try {
       await task();
+      if (!isCurrentProfile()) return;
       await refreshBrokerData();
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Operacion fallida.');
@@ -575,6 +645,17 @@ const AipaMainScreen: React.FC = () => {
     void loadTranscriptFor(session.id, true);
   };
 
+  useEffect(() => {
+    if (!requestedSession) return;
+    if (requestedSession.epoch === profileEpoch && isCurrentProfile()) {
+      selectedSessionIdRef.current = requestedSession.sessionId;
+      setSelectedSessionId(requestedSession.sessionId);
+      setActiveModal(null);
+      setTranscriptOpen(true);
+    }
+    clearRequestedSession();
+  }, [requestedSession, profileEpoch, isCurrentProfile, clearRequestedSession]);
+
   const openConversationById = useCallback(
     (conversationId: string) => {
       const matched = sessions.find((s) => s.id === conversationId);
@@ -596,6 +677,8 @@ const AipaMainScreen: React.FC = () => {
     client,
     activeProfile?.label || 'AIPA Mobile',
     openConversationById,
+    activeProfile?.id ?? null,
+    isCurrentProfile,
   );
 
   const handleToggleTts = () => {
@@ -610,7 +693,7 @@ const AipaMainScreen: React.FC = () => {
     if (!client) return;
     if (voice.isRecording) {
       const transcribed = await voice.stopAndTranscribe(client, 'es');
-      if (transcribed) {
+      if (transcribed && isCurrentProfile()) {
         await withBusyAction(async () => {
           await client.sendMessage(targetSessionId, transcribed);
           setStatusNotice('Comando de voz enviado');
@@ -642,7 +725,7 @@ const AipaMainScreen: React.FC = () => {
     }
     void (async () => {
       const transcribed = await voice.stopAndTranscribe(client, 'es');
-      if (transcribed) {
+      if (transcribed && isCurrentProfile()) {
         await withBusyAction(async () => {
           await client.sendMessage(targetId, transcribed);
           setStatusNotice(`Enviado a ${targetSession.title}`);
@@ -839,7 +922,7 @@ const AipaMainScreen: React.FC = () => {
               initial_prompt: prompt || undefined,
               ...(agent ? { agent } : {}),
             });
-            if (created) openSessionTranscript(created);
+            if (created && isCurrentProfile()) openSessionTranscript(created);
           });
         }}
         agents={effectiveCapabilities.agents}
@@ -871,21 +954,24 @@ const AipaMainScreen: React.FC = () => {
         onToggleReviewBeforeSend={() => setReviewBeforeSend((v) => !v)}
         quickPrompts={quickPrompts}
         onSaveQuickPrompts={(next) => {
+          if (!activeProfile || !isCurrentProfile()) return;
           setQuickPrompts(next);
-          void saveQuickPrompts(next);
+          void saveQuickPrompts(activeProfile.id, next).catch((err: unknown) => {
+            if (isCurrentProfile()) setErrorBanner(err instanceof Error ? err.message : 'No se pudieron guardar los accesos rapidos.');
+          });
         }}
         voiceHistory={voiceHistory.filter(
           (clip) => !selectedSession || clip.conversationId === selectedSession.id,
         )}
         onRetryVoiceClip={async (clip) => {
-          if (!selectedSession || !client) return;
+          if (!selectedSession || !client || !activeProfile) return;
           const activeModel = sessionModels[selectedSession.id] || selectedSession.model || undefined;
           await withBusyAction(async () => {
             const textToSend =
               clip.text.trim() || (clip.audioUri ? await client.transcribeAudio(clip.audioUri, 'es') : '');
-            if (!textToSend) return;
+            if (!textToSend || !isCurrentProfile()) return;
             await client.sendMessage(selectedSession.id, textToSend, activeModel);
-            const nextHist = await recordVoiceClipHistory({
+            const nextHist = await recordVoiceClipHistory(activeProfile.id, {
               ...clip,
               text: textToSend,
               status: 'sent',
@@ -896,8 +982,9 @@ const AipaMainScreen: React.FC = () => {
           });
         }}
         onDismissVoiceClip={async (id) => {
-          const next = await deleteVoiceClipHistory(id);
-          setVoiceHistory(next);
+          if (!activeProfile) return;
+          const next = await deleteVoiceClipHistory(activeProfile.id, id);
+          if (isCurrentProfile()) setVoiceHistory(next);
         }}
         onSelectModel={(modelId) => {
           if (!selectedSession) return;
@@ -936,6 +1023,7 @@ const AipaMainScreen: React.FC = () => {
             const approvalProof = approved
               ? await signPendingInteraction(selectedSession.id, interaction, activeProfile?.id)
               : null;
+            if (!isCurrentProfile()) return;
             await client?.respondInteraction(selectedSession.id, {
               interaction_id: interaction.id,
               approved,
@@ -950,8 +1038,9 @@ const AipaMainScreen: React.FC = () => {
           await voice.startRecording();
         }}
         onStopVoice={async (reviewMode, attachmentNotes = [], onSent) => {
-          if (!selectedSession || !client) return;
+          if (!selectedSession || !client || !activeProfile) return;
           const transcribed = await voice.stopAndTranscribe(client, 'es');
+          if (!isCurrentProfile()) return;
           if (!transcribed && attachmentNotes.length === 0) return;
           if (reviewMode) {
             if (transcribed) {
@@ -969,7 +1058,7 @@ const AipaMainScreen: React.FC = () => {
             await withBusyAction(async () => {
               await client.sendMessage(selectedSession.id, combinedText, activeModel);
               onSent?.();
-              const nextHist = await recordVoiceClipHistory({
+              const nextHist = await recordVoiceClipHistory(activeProfile.id, {
                 id: clipId,
                 conversationId: selectedSession.id,
                 text: combinedText,
@@ -980,7 +1069,7 @@ const AipaMainScreen: React.FC = () => {
               await loadTranscriptFor(selectedSession.id, false);
             });
           } catch (err) {
-            const nextHist = await recordVoiceClipHistory({
+            const nextHist = await recordVoiceClipHistory(activeProfile.id, {
               id: clipId,
               conversationId: selectedSession.id,
               text: combinedText,
@@ -1016,13 +1105,14 @@ const AipaMainScreen: React.FC = () => {
                 const ok = await confirmBiometricAction(
                   `Aprobar accion remota: ${targetInteraction?.title ?? iid}`,
                 );
-                if (!ok) return;
+                if (!ok || !isCurrentProfile()) return;
               }
             }
             const approvalProof =
               approved && matched
                 ? await signPendingInteraction(sid, matched.interaction, activeProfile?.id)
                 : null;
+            if (!isCurrentProfile()) return;
             await client?.respondInteraction(sid, {
               interaction_id: iid,
               approved,
@@ -1078,14 +1168,11 @@ const AipaMainScreen: React.FC = () => {
                 setStatusNotice('Selecciona primero una conversacion para enviar la accion.');
                 return;
               }
-              const prompt =
-                action === 'tests'
-                  ? `Ejecuta los tests y verifica el estado de la tarea ${item.key}: ${item.summary}.`
-                  : action === 'rethink'
-                    ? `Repiensa el enfoque de la tarea ${item.key} (${item.summary}) y propone mejoras o alternativas antes de implementar.`
-                    : `Desglosa la tarea ${item.key} (${item.summary}) en subtareas atomicas ordenadas por prioridad para ir avanzando paso a paso.`;
               await withBusyAction(async () => {
-                await client.sendMessage(targetSessionId, prompt);
+                await client.dispatchTrackerItem(item.id, {
+                  session_id: targetSessionId,
+                  action,
+                });
                 setActiveModal(null);
                 setSelectedSessionId(targetSessionId);
                 setTranscriptOpen(true);
@@ -1198,24 +1285,12 @@ const AipaMainScreen: React.FC = () => {
                   visibility,
                 }),
               });
-              openSessionTranscript(created);
+              if (isCurrentProfile()) openSessionTranscript(created);
             })
           }
         />
       </SheetModalWrapper>
 
-      <OnboardingWizardModal
-        visible={wizardVisible}
-        theme={appTheme}
-        initialPairingUri={pendingPairUri}
-        canDismiss={Boolean(activeProfile)}
-        onClose={() => setWizardVisible(false)}
-        onPaired={() => {
-          setPendingPairUri(null);
-          void refreshBrokerData();
-        }}
-        onOpenSession={openSessionTranscript}
-      />
     </SafeAreaView>
   );
 };

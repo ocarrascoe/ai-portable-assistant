@@ -22,16 +22,39 @@ public final class PhoneWatchSessionBridge: NSObject {
     }
 
     public func syncContext(_ payload: [String: Any]) {
-        if let data = try? JSONSerialization.data(withJSONObject: payload) {
+        let defaults = UserDefaults.standard
+        let sourceKey = "aipa_watch_sync_source"
+        let revisionKey = "aipa_watch_sync_revision"
+        let source = defaults.string(forKey: sourceKey) ?? UUID().uuidString
+        let previousRevision = defaults.integer(forKey: revisionKey)
+        guard previousRevision >= 0 && previousRevision < Int.max else { return }
+        let revision = previousRevision + 1
+        defaults.set(source, forKey: sourceKey)
+        defaults.set(revision, forKey: revisionKey)
+        var context = payload
+        context["syncSource"] = source
+        context["syncRevision"] = revision
+        if let data = try? JSONSerialization.data(withJSONObject: context) {
             cachedJSON.withLock { $0 = data }
         }
+        deliverCachedContext()
+    }
+
+    private func deliverCachedContext() {
         #if canImport(WatchConnectivity) && os(iOS)
         guard WCSession.isSupported() else { return }
         let session = WCSession.default
         guard session.activationState == .activated else { return }
-        try? session.updateApplicationContext(payload)
+        let context = snapshotContext()
+        guard !context.isEmpty else { return }
+        do {
+            try session.updateApplicationContext(context)
+        } catch {
+            Logger(subsystem: "dev.aipa.assistant", category: "WatchSync")
+                .error("Failed to update watch context: \(error.localizedDescription, privacy: .public)")
+        }
         if session.isReachable {
-            session.sendMessage(payload, replyHandler: nil, errorHandler: nil)
+            session.sendMessage(context, replyHandler: nil, errorHandler: nil)
         }
         #endif
     }
@@ -48,7 +71,10 @@ extension PhoneWatchSessionBridge: WCSessionDelegate {
         _ session: WCSession,
         activationDidCompleteWith activationState: WCSessionActivationState,
         error: Error?
-    ) {}
+    ) {
+        guard activationState == .activated else { return }
+        Task { @MainActor in self.deliverCachedContext() }
+    }
 
     nonisolated public func sessionDidBecomeInactive(_ session: WCSession) {}
 

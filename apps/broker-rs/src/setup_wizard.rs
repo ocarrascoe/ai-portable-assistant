@@ -181,11 +181,35 @@ pub fn write_setup_bundle(
     output_dir: &Path,
     answers: &SetupAnswers,
 ) -> Result<SetupOutcome, SetupError> {
+    write_setup_bundle_with_bridge_port(output_dir, answers, None)
+}
+
+fn write_setup_bundle_with_bridge_port(
+    output_dir: &Path,
+    answers: &SetupAnswers,
+    bridge_port: Option<u16>,
+) -> Result<SetupOutcome, SetupError> {
     let agents = normalize_agent_list(&answers.agent_provider)?;
     let agent_provider = agents[0].to_string();
     let tracker_provider = normalize_tracker_provider(answers.profile, &answers.tracker_provider)?;
     let network_mode = normalize_network_mode(&answers.network_mode)?;
     let bind_addr = validate_bind_addr(&answers.bind_addr)?;
+    let default_cfg = BrokerConfig::default();
+    let copilot_bridge_url = bridge_port.map_or_else(
+        || default_cfg.copilot_bridge_url.clone(),
+        |port| format!("http://127.0.0.1:{port}"),
+    );
+    let broker_port = bind_addr
+        .rsplit_once(':')
+        .and_then(|(_, value)| value.parse::<u16>().ok());
+    let effective_bridge_port = copilot_bridge_url
+        .rsplit_once(':')
+        .and_then(|(_, value)| value.parse::<u16>().ok());
+    if agents.contains(&"copilot") && broker_port == effective_bridge_port {
+        return Err(SetupError::InvalidArgs(
+            "broker and Copilot bridge must use different ports".to_string(),
+        ));
+    }
     let public_host = validate_public_host(answers.public_host.as_deref())?;
     let ntfy_topic = validate_ntfy_topic(answers.ntfy_topic.as_deref())?;
     let whisper_model_path = validate_whisper_model_path(answers.whisper_model_path.as_deref())?;
@@ -203,6 +227,29 @@ pub fn write_setup_bundle(
     }
     .validate_agents()
     .map_err(|err| SetupError::InvalidAgentWorkspace(err.to_string()))?;
+
+    let existing_config = output_dir.join("aipa.toml");
+    match fs::symlink_metadata(&existing_config) {
+        Ok(_) => {
+            return Err(SetupError::InvalidArgs(format!(
+                "{} already exists; choose a new output directory to avoid reusing profile state",
+                existing_config.display()
+            )));
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
+    }
+    let existing_env = output_dir.join(".env");
+    match fs::symlink_metadata(&existing_env) {
+        Ok(_) => {
+            return Err(SetupError::InvalidArgs(format!(
+                "{} already exists; choose a new output directory to avoid overwriting credentials",
+                existing_env.display()
+            )));
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
+    }
 
     fs::create_dir_all(output_dir)?;
 
@@ -222,6 +269,39 @@ pub fn write_setup_bundle(
         return Err(SetupError::InsecureRemoteUrl(broker_url));
     }
 
+    let state_dir = output_dir.join(".aipa-state");
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    match builder.create(&state_dir) {
+        Ok(()) => {}
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(err) => return Err(err.into()),
+    }
+    let metadata = fs::symlink_metadata(&state_dir)?;
+    if !metadata.is_dir() {
+        return Err(
+            io::Error::other("profile state path must be a directory, not a symlink").into(),
+        );
+    }
+    #[cfg(unix)]
+    if metadata.permissions().mode() & 0o077 != 0 {
+        return Err(io::Error::other(
+            "profile state directory must not be accessible to group or others",
+        )
+        .into());
+    }
+    if fs::read_dir(&state_dir)?.next().transpose()?.is_some() {
+        return Err(SetupError::InvalidArgs(format!(
+            "{} is not empty; choose a new output directory to avoid reusing profile state",
+            state_dir.display()
+        )));
+    }
+    let state_dir = fs::canonicalize(state_dir)?;
+
     let (tls_cert_path, tls_key_path) = if network_mode == "lan_tls" {
         let san_hosts = vec![advertised_host.clone()];
         let (cert, key) = generate_lan_tls_pair(output_dir, &san_hosts)?;
@@ -230,7 +310,6 @@ pub fn write_setup_bundle(
         (None, None)
     };
 
-    let default_cfg = BrokerConfig::default();
     let config = BrokerConfig {
         profile: answers.profile,
         agent_provider: agent_provider.clone(),
@@ -239,9 +318,12 @@ pub fn write_setup_bundle(
         tracker_provider: tracker_provider.clone(),
         allowed_workspaces: workspaces.clone(),
         bind_addr: bind_addr.clone(),
+        state_dir: Some(state_dir.clone()),
+        audit_log_path: state_dir.join("audit.jsonl"),
         token_hash: token_hash.clone(),
         pairing_code_hash: Some(pairing_code_hash.clone()),
         pairing_code_expires_at: Some(pairing_code_expires_at.clone()),
+        copilot_bridge_url,
         copilot_bridge_secret: String::new(),
         jira_api_token: String::new(),
         notion_api_token: String::new(),
@@ -763,6 +845,14 @@ fn build_env_content(
     }
     write_env_kv(&mut out, "AIPA_TRACKER_PROVIDER", &config.tracker_provider);
     write_env_kv(&mut out, "AIPA_BIND_ADDR", &config.bind_addr);
+    if let Some(state_dir) = &config.state_dir {
+        write_env_kv(&mut out, "AIPA_STATE_DIR", &state_dir.display().to_string());
+        write_env_kv(
+            &mut out,
+            "AIPA_AUDIT_LOG_PATH",
+            &config.audit_log_path.display().to_string(),
+        );
+    }
     write_env_kv(&mut out, "AIPA_ALLOWED_WORKSPACES", &joined_workspaces);
     write_env_kv(&mut out, "AIPA_TOKEN_HASH", &config.token_hash);
     if let Some(code_hash) = config.pairing_code_hash.as_deref() {
@@ -897,6 +987,7 @@ struct SetupCliOptions {
     tracker_provider: Option<String>,
     workspaces: Vec<PathBuf>,
     bind_addr: Option<String>,
+    copilot_bridge_port: Option<u16>,
     network_mode: Option<String>,
     public_host: Option<String>,
     ntfy_topic: Option<String>,
@@ -928,7 +1019,8 @@ pub fn run_setup_cli(args: &[String]) -> Result<(), SetupError> {
         prompt_interactive_answers(&opts, &report)?
     };
 
-    let outcome = write_setup_bundle(&output_dir, &answers)?;
+    let outcome =
+        write_setup_bundle_with_bridge_port(&output_dir, &answers, opts.copilot_bridge_port)?;
     print_setup_outcome(&outcome);
     if let Some(topic) = answers.ntfy_topic.as_deref() {
         println!("  ntfy topic:  {topic} (subscribe in the ntfy mobile app)");
@@ -989,6 +1081,21 @@ fn parse_cli_args(args: &[String]) -> Result<SetupCliOptions, SetupError> {
             "--bind-addr" => {
                 idx += 1;
                 opts.bind_addr = Some(next_arg(args, idx, "--bind-addr")?.to_string());
+            }
+            "--copilot-bridge-port" => {
+                idx += 1;
+                let raw = next_arg(args, idx, "--copilot-bridge-port")?;
+                let port = raw
+                    .parse::<u16>()
+                    .ok()
+                    .filter(|port| *port >= 1024)
+                    .ok_or_else(|| {
+                        SetupError::InvalidArgs(
+                            "--copilot-bridge-port must be an integer from 1024 to 65535"
+                                .to_string(),
+                        )
+                    })?;
+                opts.copilot_bridge_port = Some(port);
             }
             "--network-mode" => {
                 idx += 1;
@@ -1340,6 +1447,7 @@ fn print_setup_usage() {
     println!("  --workspace <PATH>       Allowed workspace directory (repeatable)");
     println!("  --workspaces <P1:P2>     Colon-separated allowed workspace directories");
     println!("  --bind-addr <HOST:PORT>  Broker listen address (default: 127.0.0.1:8765)");
+    println!("  --copilot-bridge-port <PORT>  Local Copilot bridge port (default: 8766)");
     println!("  --network-mode <MODE>    loopback | tailscale | lan_tls");
     println!(
         "  --public-host <HOST>     Optional reachable LAN/Tailscale host for pairing URI & SAN"

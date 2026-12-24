@@ -3,6 +3,7 @@ import WatchKit
 
 struct WatchConversationsView: View {
     let config: WatchBridgeConfig
+    let connectionEpoch: UUID
     let sessions: [WatchAgentSession]
     let selectedTargetId: String
     let client: WatchBrokerClient
@@ -26,6 +27,7 @@ struct WatchConversationsView: View {
                             WatchConversationDetailView(
                                 session: session,
                                 config: config,
+                                connectionEpoch: connectionEpoch,
                                 client: client,
                                 audioRecorder: audioRecorder,
                                 isPinned: session.id == selectedTargetId,
@@ -73,8 +75,10 @@ struct WatchConversationsView: View {
 }
 
 struct WatchConversationDetailView: View {
+    @EnvironmentObject var sessionManager: WatchSessionManager
     let session: WatchAgentSession
     let config: WatchBridgeConfig
+    let connectionEpoch: UUID
     let client: WatchBrokerClient
     @ObservedObject var audioRecorder: WatchAudioRecorder
     let isPinned: Bool
@@ -211,10 +215,12 @@ struct WatchConversationDetailView: View {
     }
 
     private func loadTranscript() async {
+        guard sessionManager.connectionEpoch == connectionEpoch else { return }
         isLoading = true
         defer { isLoading = false }
         do {
             let payload = try await client.fetchTranscript(config: config, sessionId: session.id, limit: 8)
+            guard sessionManager.connectionEpoch == connectionEpoch else { return }
             messages = payload.messages.suffix(8).map { $0 }
         } catch {
             feedback = error.localizedDescription
@@ -222,11 +228,14 @@ struct WatchConversationDetailView: View {
     }
 
     private func stopRun() async {
+        guard sessionManager.connectionEpoch == connectionEpoch else { return }
         do {
             try await client.stopSession(config: config, sessionId: session.id)
+            guard sessionManager.connectionEpoch == connectionEpoch else { return }
             WKInterfaceDevice.current().play(.click)
             feedback = "Detenido"
             await loadTranscript()
+            guard sessionManager.connectionEpoch == connectionEpoch else { return }
             onAfterSend()
         } catch {
             feedback = error.localizedDescription
@@ -234,16 +243,19 @@ struct WatchConversationDetailView: View {
     }
 
     private func sendReply() async {
+        guard sessionManager.connectionEpoch == connectionEpoch else { return }
         let trimmed = replyText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         isSending = true
         defer { isSending = false }
         do {
             try await client.sendMessage(config: config, sessionId: session.id, message: trimmed)
+            guard sessionManager.connectionEpoch == connectionEpoch else { return }
             replyText = ""
             WKInterfaceDevice.current().play(.success)
             feedback = "Enviado"
             await loadTranscript()
+            guard sessionManager.connectionEpoch == connectionEpoch else { return }
             onAfterSend()
         } catch {
             feedback = error.localizedDescription
@@ -251,6 +263,7 @@ struct WatchConversationDetailView: View {
     }
 
     private func handleVoiceReply() async {
+        guard sessionManager.connectionEpoch == connectionEpoch else { return }
         guard !config.safeReadOnlyMode else {
             feedback = WatchBrokerError.readOnlyLocked.localizedDescription
             return
@@ -267,14 +280,17 @@ struct WatchConversationDetailView: View {
         defer { isSending = false }
         do {
             let text = try await client.transcribeAudioFile(config: config, fileURL: url)
+            guard sessionManager.connectionEpoch == connectionEpoch else { return }
             guard !text.isEmpty else {
                 feedback = "Audio sin voz clara"
                 return
             }
             try await client.sendMessage(config: config, sessionId: session.id, message: text)
+            guard sessionManager.connectionEpoch == connectionEpoch else { return }
             WKInterfaceDevice.current().play(.success)
             feedback = "Voz enviada"
             await loadTranscript()
+            guard sessionManager.connectionEpoch == connectionEpoch else { return }
             onAfterSend()
         } catch {
             WKInterfaceDevice.current().play(.failure)

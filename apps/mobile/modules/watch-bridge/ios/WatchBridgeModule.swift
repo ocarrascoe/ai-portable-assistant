@@ -4,21 +4,46 @@ import WatchConnectivity
 
 private final class WatchSessionCoordinator: NSObject, WCSessionDelegate {
     static let shared = WatchSessionCoordinator()
+    private let lock = NSLock()
     private var activated = false
     private var lastContext: [String: Any]?
 
     func activateIfNeeded() {
-        guard WCSession.isSupported(), !activated else { return }
+        guard WCSession.isSupported() else { return }
+        lock.lock()
+        guard !activated else {
+            lock.unlock()
+            return
+        }
+        activated = true
+        lock.unlock()
         let session = WCSession.default
         session.delegate = self
         session.activate()
-        activated = true
     }
 
     func pushContext(_ context: [String: Any]) -> Bool {
         guard WCSession.isSupported() else { return false }
-        lastContext = context
         activateIfNeeded()
+        lock.lock()
+        defer { lock.unlock() }
+        let defaults = UserDefaults.standard
+        let sourceKey = "aipa_watch_sync_source"
+        let revisionKey = "aipa_watch_sync_revision"
+        let source = defaults.string(forKey: sourceKey) ?? UUID().uuidString
+        let previousRevision = defaults.integer(forKey: revisionKey)
+        guard previousRevision >= 0 && previousRevision < Int.max else { return false }
+        let revision = previousRevision + 1
+        defaults.set(source, forKey: sourceKey)
+        defaults.set(revision, forKey: revisionKey)
+        var orderedContext = context
+        orderedContext["syncSource"] = source
+        orderedContext["syncRevision"] = revision
+        lastContext = orderedContext
+        return deliverContext(orderedContext)
+    }
+
+    private func deliverContext(_ context: [String: Any]) -> Bool {
         let session = WCSession.default
         guard session.activationState == .activated else { return true }
         do {
@@ -52,8 +77,12 @@ private final class WatchSessionCoordinator: NSObject, WCSessionDelegate {
         activationDidCompleteWith activationState: WCSessionActivationState,
         error: Error?
     ) {
-        guard activationState == .activated, let pending = lastContext else { return }
-        _ = pushContext(pending)
+        guard activationState == .activated else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        if let pending = lastContext {
+            _ = deliverContext(pending)
+        }
     }
 
     func session(
@@ -61,7 +90,10 @@ private final class WatchSessionCoordinator: NSObject, WCSessionDelegate {
         didReceiveMessage message: [String: Any],
         replyHandler: @escaping ([String: Any]) -> Void
     ) {
-        if (message["action"] as? String) == "requestSync", let context = lastContext {
+        lock.lock()
+        let context = lastContext
+        lock.unlock()
+        if (message["action"] as? String) == "requestSync", let context {
             replyHandler(context)
         } else {
             replyHandler([:])
@@ -71,7 +103,9 @@ private final class WatchSessionCoordinator: NSObject, WCSessionDelegate {
     func sessionDidBecomeInactive(_ session: WCSession) {}
 
     func sessionDidDeactivate(_ session: WCSession) {
+        lock.lock()
         activated = false
+        lock.unlock()
         activateIfNeeded()
     }
 }
@@ -93,6 +127,7 @@ public class WatchBridgeModule: Module {
         }
 
         Function("syncContext") { (
+            profileId: String,
             brokerUrl: String,
             aipaToken: String,
             activeSessionId: String,
@@ -104,12 +139,14 @@ public class WatchBridgeModule: Module {
             themeId: String
         ) -> Bool in
             let trimmedUrl = brokerUrl.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmedUrl.isEmpty else { return false }
+            let trimmedToken = aipaToken.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmedUrl.isEmpty == trimmedToken.isEmpty else { return false }
             let resolvedTheme = themeId.trimmingCharacters(in: .whitespacesAndNewlines)
             let resolvedTitle = activeSessionTitle.trimmingCharacters(in: .whitespacesAndNewlines)
             var payload: [String: Any] = [
+                "profileId": profileId,
                 "brokerUrl": trimmedUrl,
-                "aipaToken": aipaToken.trimmingCharacters(in: .whitespacesAndNewlines),
+                "aipaToken": trimmedToken,
                 "activeSessionId": activeSessionId.trimmingCharacters(in: .whitespacesAndNewlines),
                 "activeSessionTitle": resolvedTitle.isEmpty ? "AIPA" : resolvedTitle,
                 "profile": profile.isEmpty ? "enterprise_safe" : profile,

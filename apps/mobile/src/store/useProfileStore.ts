@@ -50,6 +50,7 @@ export const SavedProfileSchema = z.object({
   agentProvider: AgentProviderSchema,
   trackerProvider: TrackerProviderSchema,
   anchorSessionId: z.string().nullable().optional(),
+  pinnedSessionIds: z.array(z.string()).optional(),
   pairedAt: z.string(),
 });
 export type SavedProfile = z.infer<typeof SavedProfileSchema>;
@@ -198,7 +199,8 @@ export async function defaultBrokerVerifier(
   candidate: CandidateProfileInput,
 ): Promise<Pick<CapabilitiesResponse, 'profile' | 'agent_provider' | 'tracker_provider'>> {
   const { getOrCreateDeviceApprovalIdentity } = await import('../services/approvalSigner');
-  const scopeId = candidate.id?.trim() || makeProfileId(candidate.label, candidate.brokerUrl.trim().replace(/\/+$/, ''));
+  const scopeId = candidate.id?.trim();
+  if (!scopeId) throw new Error('Se necesita un identificador de perfil para vincular el dispositivo.');
   const identity = await getOrCreateDeviceApprovalIdentity(scopeId);
   const client = createAipaClient(candidate.brokerUrl, candidate.token, identity.deviceId);
   await client.checkHealth();
@@ -217,6 +219,7 @@ export async function defaultBrokerVerifier(
 export interface ProfileStoreState {
   profiles: SavedProfile[];
   activeProfileId: string | null;
+  profileEpoch: number;
   themeId: ThemeId;
   themePreference: ThemePreference;
   batterySaverMode: BatterySaverMode;
@@ -245,13 +248,26 @@ export interface ProfileStoreState {
   clearVerificationError: () => void;
 }
 
-function makeProfileId(label: string, url: string): string {
-  const slug = `${label}-${url}`
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40);
-  return slug || `profile-${Date.now()}`;
+function normalizedBrokerUrl(raw: string): string {
+  return new URL(raw.trim()).toString().replace(/\/+$/, '');
+}
+
+function assertProfileSeparation(
+  existing: SavedProfile[],
+  candidate: Pick<SavedProfile, 'id' | 'brokerUrl' | 'token' | 'profile'>,
+): void {
+  const candidateUrl = normalizedBrokerUrl(candidate.brokerUrl);
+  for (const profile of existing) {
+    const sameUrl = normalizedBrokerUrl(profile.brokerUrl) === candidateUrl;
+    const sameToken = profile.token === candidate.token;
+    if (profile.id === candidate.id) {
+      if (!sameUrl || !sameToken || profile.profile !== candidate.profile) {
+        throw new Error('Esta conexion ha cambiado. Crea un perfil nuevo en vez de reutilizar su historial.');
+      }
+    } else if (sameUrl || sameToken) {
+      throw new Error('Cada perfil necesita una URL de broker y credenciales independientes.');
+    }
+  }
 }
 
 export function createProfileStore(
@@ -280,6 +296,7 @@ export function createProfileStore(
     return {
       profiles: [],
       activeProfileId: null,
+      profileEpoch: 0,
       themeId: DEFAULT_THEME_ID,
       themePreference: DEFAULT_THEME_ID,
       batterySaverMode: 'auto',
@@ -291,17 +308,19 @@ export function createProfileStore(
       lastVerificationError: null,
 
       hydrate: async () => {
+        const initialEpoch = get().profileEpoch;
         try {
           const loaded = await persistence.load();
-          if (loaded) {
+          if (loaded && get().profileEpoch === initialEpoch) {
             const resolvedThemeId = loaded.themeId;
             set({
               profiles: loaded.profiles,
               activeProfileId: loaded.activeProfileId,
+              profileEpoch: initialEpoch + 1,
               themeId: resolvedThemeId,
               themePreference: loaded.themePreference ?? resolvedThemeId,
               batterySaverMode: loaded.batterySaverMode ?? 'auto',
-              pinnedSessionIds: loaded.pinnedSessionIds ?? [],
+              pinnedSessionIds: loaded.profiles.find((profile) => profile.id === loaded.activeProfileId)?.pinnedSessionIds ?? [],
               hydrated: true,
             });
             return;
@@ -343,9 +362,14 @@ export function createProfileStore(
       setHasActiveAgents: (hasActiveAgents) => set({ hasActiveAgents }),
 
       setActiveProfile: (id) => {
-        const exists = get().profiles.some((item) => item.id === id);
-        if (!exists) return;
-        set({ activeProfileId: id, lastVerificationError: null });
+        const profile = get().profiles.find((item) => item.id === id);
+        if (!profile || get().activeProfileId === id) return;
+        set({
+          activeProfileId: id,
+          profileEpoch: get().profileEpoch + 1,
+          pinnedSessionIds: profile.pinnedSessionIds ?? [],
+          lastVerificationError: null,
+        });
         persistSnapshot();
       },
 
@@ -367,12 +391,19 @@ export function createProfileStore(
       },
 
       togglePinSession: (sessionId) => {
+        const activeId = get().activeProfileId;
+        if (!get().profiles.some((profile) => profile.id === activeId)) return;
         const current = get().pinnedSessionIds;
         const exists = current.includes(sessionId);
         const nextPinned = exists
           ? current.filter((id) => id !== sessionId)
           : [sessionId, ...current];
-        set({ pinnedSessionIds: nextPinned });
+        set({
+          pinnedSessionIds: nextPinned,
+          profiles: get().profiles.map((profile) =>
+            profile.id === activeId ? { ...profile, pinnedSessionIds: nextPinned } : profile,
+          ),
+        });
         persistSnapshot();
       },
 
@@ -381,7 +412,14 @@ export function createProfileStore(
         const currentActive = get().activeProfileId;
         const nextActive =
           currentActive === id ? (nextProfiles[0]?.id ?? null) : currentActive;
-        set({ profiles: nextProfiles, activeProfileId: nextActive });
+        set({
+          profiles: nextProfiles,
+          activeProfileId: nextActive,
+          profileEpoch: currentActive === id ? get().profileEpoch + 1 : get().profileEpoch,
+          pinnedSessionIds: currentActive === id
+            ? nextProfiles.find((profile) => profile.id === nextActive)?.pinnedSessionIds ?? []
+            : get().pinnedSessionIds,
+        });
         persistSnapshot();
         void import('../services/approvalSigner')
           .then(({ clearProfileApprovalIdentity }) => clearProfileApprovalIdentity(id))
@@ -391,15 +429,22 @@ export function createProfileStore(
       saveVerifiedProfile: (profile) => {
         const validated = SavedProfileSchema.parse(profile);
         const existing = get().profiles;
+        assertProfileSeparation(existing, validated);
         const idx = existing.findIndex((item) => item.id === validated.id);
+        const previousPins = existing[idx]?.pinnedSessionIds;
+        const nextProfile = previousPins && validated.pinnedSessionIds === undefined
+          ? { ...validated, pinnedSessionIds: previousPins }
+          : validated;
         const nextProfiles =
           idx >= 0
-            ? existing.map((item, i) => (i === idx ? validated : item))
-            : [...existing, validated];
+            ? existing.map((item, i) => (i === idx ? nextProfile : item))
+            : [...existing, nextProfile];
 
         set({
           profiles: nextProfiles,
           activeProfileId: validated.id,
+          profileEpoch: get().profileEpoch + 1,
+          pinnedSessionIds: nextProfile.pinnedSessionIds ?? [],
           lastVerificationError: null,
         });
         persistSnapshot();
@@ -426,12 +471,23 @@ export function createProfileStore(
         }
 
         set({ isVerifying: true, lastVerificationError: null });
+        const epoch = get().profileEpoch;
         try {
-          const remoteInfo = await verifier({
+          const profileId = candidate.id?.trim() || (await import('expo-crypto')).randomUUID();
+          const scopedCandidate = {
             ...candidate,
+            id: profileId,
             brokerUrl: trimmedUrl,
             token: trimmedToken,
+          };
+          if (get().profileEpoch !== epoch) throw new Error('El perfil cambio durante la vinculacion.');
+          assertProfileSeparation(get().profiles, {
+            id: profileId, brokerUrl: trimmedUrl, token: trimmedToken, profile: candidate.profile,
           });
+          const remoteInfo = await verifier({
+            ...scopedCandidate,
+          });
+          if (get().profileEpoch !== epoch) throw new Error('El perfil cambio durante la vinculacion.');
 
           const resolvedProfile = remoteInfo?.profile ?? candidate.profile;
           const resolvedAgent =
@@ -446,7 +502,7 @@ export function createProfileStore(
               : [...DEFAULT_TARGET_DEVICES];
 
           const verified: SavedProfile = {
-            id: candidate.id?.trim() || makeProfileId(candidate.label, trimmedUrl),
+            id: profileId,
             label: candidate.label.trim() || 'Mi Asistente',
             assistantName: candidate.assistantName?.trim() || 'AIPA',
             targetDevices,

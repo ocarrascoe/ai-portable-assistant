@@ -37,13 +37,20 @@ async fn main() {
                     process::exit(1);
                 }
             };
-            let state_dir = config
-                .audit_log_path
-                .parent()
-                .filter(|p| !p.as_os_str().is_empty())
-                .unwrap_or_else(|| std::path::Path::new("."));
+            let state_dir = config.broker_state_dir();
+            let _state_lock = match aipa_broker::approval_auth::lock_broker_state(state_dir) {
+                Ok(lock) => lock,
+                Err(err) => {
+                    eprintln!(
+                        "cannot revoke while broker state is in use; stop the broker first: {err}"
+                    );
+                    process::exit(1);
+                }
+            };
             match aipa_broker::approval_auth::revoke_device_on_disk(state_dir, device_id) {
-                Ok(true) => println!("revoked device '{device_id}'"),
+                Ok(true) => println!(
+                    "revoked approval key for '{device_id}'; rotate the shared API token if it may be compromised"
+                ),
                 Ok(false) => {
                     eprintln!("device '{device_id}' not found");
                     process::exit(1);
@@ -90,6 +97,15 @@ async fn run_server() {
         error!("agent configuration error: {err}");
         process::exit(1);
     }
+
+    let state_dir = config.broker_state_dir();
+    let _state_lock = match aipa_broker::approval_auth::lock_broker_state(state_dir) {
+        Ok(lock) => lock,
+        Err(err) => {
+            error!("cannot start broker: state directory is in use or unavailable: {err}");
+            process::exit(1);
+        }
+    };
 
     if config.token_hash.is_empty() {
         warn!("token_hash is empty; all authenticated endpoints will reject requests");

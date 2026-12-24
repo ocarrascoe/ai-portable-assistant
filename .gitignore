@@ -11,6 +11,7 @@ out/
 !.env.example
 aipa.toml
 .aipa/
+.aipa-state/
 data/
 audit.jsonl
 *.pem

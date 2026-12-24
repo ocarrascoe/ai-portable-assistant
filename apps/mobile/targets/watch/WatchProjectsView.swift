@@ -3,6 +3,7 @@ import WatchKit
 
 struct WatchProjectsView: View {
     @EnvironmentObject var sessionManager: WatchSessionManager
+    let connectionEpoch: UUID
     let client: WatchBrokerClient
     let capabilities: WatchCapabilitiesResponse?
     let trackerProvider: String
@@ -141,6 +142,7 @@ struct WatchProjectsView: View {
     }
 
     private func dispatch(_ item: WatchTrackerItem) async {
+        guard sessionManager.connectionEpoch == connectionEpoch else { return }
         isDispatching = true
         defer { isDispatching = false }
         do {
@@ -149,6 +151,7 @@ struct WatchProjectsView: View {
                 itemId: item.id,
                 sessionId: activeSessionId
             )
+            guard sessionManager.connectionEpoch == connectionEpoch else { return }
             WKInterfaceDevice.current().play(.success)
             let msg = "\(item.key) despachada a \(res.session.title)"
             feedback = msg

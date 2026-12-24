@@ -236,11 +236,7 @@ struct ProjectsView: View {
             store.errorBanner = "No hay una conversacion activa."
             return
         }
-        await store.sendMessage(
-            to: target.id,
-            text: "Ejecuta los tests y verifica la tarea \(item.key): \(item.summary)"
-        )
-        store.showNotice("Tests enviados para \(item.key)")
+        await store.dispatchTrackerItem(item.id, sessionId: target.id, action: .tests)
     }
 }
 

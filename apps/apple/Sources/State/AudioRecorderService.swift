@@ -11,13 +11,17 @@ public final class AudioRecorderService {
 
     @ObservationIgnored private var recorder: AVAudioRecorder?
     @ObservationIgnored private var currentURL: URL?
+    @ObservationIgnored private var recordingGeneration = UUID()
 
     public init() {}
 
     public func startRecording() async -> Bool {
+        let generation = UUID()
+        recordingGeneration = generation
         errorText = nil
         #if os(iOS)
         let allowed = await AVAudioApplication.requestRecordPermission()
+        guard recordingGeneration == generation else { return false }
         guard allowed else {
             errorText = "Activa el permiso de microfono en Ajustes."
             return false
@@ -66,6 +70,7 @@ public final class AudioRecorderService {
     }
 
     public func cancelRecording() {
+        recordingGeneration = UUID()
         recorder?.stop()
         recorder = nil
         isRecording = false

@@ -245,6 +245,123 @@ async fn json_body(res: axum::response::Response) -> Value {
 }
 
 #[tokio::test]
+async fn separate_brokers_keep_tokens_workspaces_sessions_and_bridge_prompts_separate() {
+    let root = TempDir::new().expect("temporary profiles");
+    let mut profiles = Vec::new();
+    for (name, token, secret) in [
+        ("first", "first-token", "first-bridge-secret"),
+        ("second", "second-token", "second-bridge-secret"),
+    ] {
+        let workspace = root.path().join(format!("{name}-workspace"));
+        let state_dir = root.path().join(format!("{name}-state"));
+        fs::create_dir(&workspace).expect("create workspace");
+        fs::create_dir(&state_dir).expect("create state");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&state_dir, fs::Permissions::from_mode(0o700))
+                .expect("restrict state permissions");
+        }
+        let (bridge_url, bridge) = spawn_mock_bridge(secret).await;
+        let mut config = build_test_config(
+            SecurityProfile::EnterpriseSafe,
+            workspace.clone(),
+            token,
+            bridge_url,
+            secret,
+            state_dir.join("audit.jsonl"),
+        );
+        config.state_dir = Some(state_dir);
+        config.validate_agents().expect("valid profile");
+        let app = build_router(Arc::new(AppState::new(config)));
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind broker");
+        let url = format!("http://{}", listener.local_addr().expect("broker address"));
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.expect("serve broker");
+        });
+        profiles.push((url, workspace, token, bridge, server));
+    }
+
+    let client = reqwest::Client::new();
+    let (_, first_workspace, first_token, first_bridge, _) = &profiles[0];
+    let (second_url, second_workspace, second_token, second_bridge, _) = &profiles[1];
+    let cross_token = client
+        .get(format!("{second_url}/v1/agents/sessions"))
+        .header("X-Aipa-Token", *first_token)
+        .send()
+        .await
+        .expect("cross-token request");
+    assert_eq!(cross_token.status(), StatusCode::UNAUTHORIZED);
+
+    let cross_workspace = client
+        .post(format!("{second_url}/v1/agents/sessions"))
+        .header("X-Aipa-Token", *second_token)
+        .json(&json!({"workspace": first_workspace, "title": "wrong workspace"}))
+        .send()
+        .await
+        .expect("cross-workspace request");
+    assert_eq!(cross_workspace.status(), StatusCode::FORBIDDEN);
+
+    let mut sessions = Vec::new();
+    for (url, workspace, token, _, _) in &profiles {
+        let response = client
+            .post(format!("{url}/v1/agents/sessions"))
+            .header("X-Aipa-Token", *token)
+            .json(&json!({"workspace": workspace, "title": "profile session"}))
+            .send()
+            .await
+            .expect("create session");
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let session: Value = response.json().await.expect("created session");
+        sessions.push(session["id"].as_str().expect("session id").to_string());
+    }
+    let cross_session = client
+        .post(format!(
+            "{second_url}/v1/agents/sessions/{}/messages",
+            sessions[0]
+        ))
+        .header("X-Aipa-Token", *second_token)
+        .json(&json!({"message": "must not reach either bridge"}))
+        .send()
+        .await
+        .expect("cross-session request");
+    assert_eq!(cross_session.status(), StatusCode::NOT_FOUND);
+
+    for (index, (url, _, token, _, _)) in profiles.iter().enumerate() {
+        let response = client
+            .post(format!(
+                "{url}/v1/agents/sessions/{}/messages",
+                sessions[index]
+            ))
+            .header("X-Aipa-Token", *token)
+            .json(&json!({"message": format!("prompt-{index}")}))
+            .send()
+            .await
+            .expect("send profile prompt");
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    let first_calls = first_bridge.prompt_calls.lock().expect("first calls");
+    let second_calls = second_bridge.prompt_calls.lock().expect("second calls");
+    assert_eq!(first_calls.len(), 1);
+    assert_eq!(second_calls.len(), 1);
+    assert_eq!(first_calls[0]["prompt"], "prompt-0");
+    assert_eq!(second_calls[0]["prompt"], "prompt-1");
+    assert_eq!(
+        first_calls[0]["workspace"],
+        json!(fs::canonicalize(first_workspace).expect("canonical first workspace"))
+    );
+    assert_eq!(
+        second_calls[0]["workspace"],
+        json!(fs::canonicalize(second_workspace).expect("canonical second workspace"))
+    );
+    drop(first_calls);
+    drop(second_calls);
+    for (_, _, _, _, server) in profiles {
+        server.abort();
+    }
+}
+
+#[tokio::test]
 async fn create_session_outside_allowed_workspaces_returns_403() {
     let allowed = TempDir::new().expect("allowed dir");
     let outside = TempDir::new().expect("outside dir");

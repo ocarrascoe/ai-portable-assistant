@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -23,6 +23,7 @@ import { buildCustomizationPrompt } from '../../extensions/registry';
 import {
   DEFAULT_TARGET_DEVICES,
   parseAipaPairingUri,
+  profileStore,
   useProfileStore,
   type CandidateProfileInput,
   type TargetDevice,
@@ -86,8 +87,10 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
   const [finishing, setFinishing] = useState(false);
   const [loadingAnchors, setLoadingAnchors] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const anchorRequest = useRef(0);
 
   useEffect(() => {
+    anchorRequest.current += 1;
     if (!visible) return;
     clearVerificationError();
     setLocalError(null);
@@ -119,6 +122,8 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
     const cleanUrl = targetUrl.trim().replace(/\/+$/, '');
     const cleanToken = targetToken.trim();
     if (!cleanUrl || !cleanToken) return;
+    const request = ++anchorRequest.current;
+    const epoch = profileStore.getState().profileEpoch;
     setLoadingAnchors(true);
     setLocalError(null);
     try {
@@ -127,6 +132,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
         client.listSessions(),
         client.listWorkspaces().catch(() => []),
       ]);
+      if (request !== anchorRequest.current || profileStore.getState().profileEpoch !== epoch) return;
       const primary = list.filter((item) => !item.is_subagent);
       const pool = primary.length > 0 ? primary : list;
       setAnchorCandidates(pool.slice(0, 8));
@@ -134,15 +140,27 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
       setNewAnchorWorkspace((prev) => prev || wsList[0]?.path || pool[0]?.workspace || '');
       setAnchorSessionId((prev) => prev || pool[0]?.id || CREATE_ANCHOR_SENTINEL);
     } catch (err) {
-      setLocalError(
-        err instanceof Error ? err.message : 'No se pudieron consultar las sesiones.',
-      );
+      if (request === anchorRequest.current && profileStore.getState().profileEpoch === epoch) {
+        setLocalError(
+          err instanceof Error ? err.message : 'No se pudieron consultar las sesiones.',
+        );
+      }
     } finally {
-      setLoadingAnchors(false);
+      if (request === anchorRequest.current) setLoadingAnchors(false);
     }
   };
 
+  const clearAnchorCandidates = () => {
+    anchorRequest.current += 1;
+    setAnchorCandidates([]);
+    setWorkspaces([]);
+    setAnchorSessionId(null);
+    setNewAnchorWorkspace('');
+    setLoadingAnchors(false);
+  };
+
   const applyUri = (raw: string) => {
+    clearAnchorCandidates();
     setPairingUri(raw);
     const parsed = parseAipaPairingUri(raw);
     if (!parsed.ok) {
@@ -157,7 +175,6 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
     setAgentProvider(parsed.data.agentProvider);
     setTrackerProvider(parsed.data.trackerProvider);
     setStep(2);
-    void loadAnchorCandidates(parsed.data.url, parsed.data.token);
   };
 
   const handleToggleTargetDevice = (device: TargetDevice) => {
@@ -189,25 +206,35 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
     const result = await verifyAndSaveCandidate(candidate);
     if (result.ok) {
       setPairedProfileId(result.profile.id);
-      if (anchorCandidates.length === 0) {
-        void loadAnchorCandidates(brokerUrl, token);
-      }
+      void loadAnchorCandidates(result.profile.brokerUrl, result.profile.token);
       setStep(3);
     }
   };
 
   const handleFinishStep3 = async () => {
     setLocalError(null);
+    const state = profileStore.getState();
+    const pairedProfile = state.profiles.find((item) => item.id === pairedProfileId);
+    if (!pairedProfile || state.activeProfileId !== pairedProfileId) {
+      setLocalError('El perfil cambio. Vuelve a verificar la conexion antes de continuar.');
+      return;
+    }
+    const epoch = state.profileEpoch;
+    const stillCurrent = () => {
+      if (profileStore.getState().profileEpoch === epoch) return true;
+      setLocalError('El perfil cambio. Vuelve a verificar la conexion antes de continuar.');
+      return false;
+    };
     setFinishing(true);
     try {
-      const client = createAipaClient(brokerUrl.trim(), token.trim());
-      const cleanName = assistantName.trim() || 'AIPA';
+      const client = createAipaClient(pairedProfile.brokerUrl, pairedProfile.token);
+      const cleanName = pairedProfile.assistantName?.trim() || 'AIPA';
       const promptText = sendToAnchorOnFinish
         ? buildCustomizationPrompt({
             assistantName: cleanName,
-            profile,
-            agentProvider,
-            trackerProvider,
+            profile: pairedProfile.profile,
+            agentProvider: pairedProfile.agentProvider,
+            trackerProvider: pairedProfile.trackerProvider,
             repoWorkflow: 'skip',
             visibility: 'ask',
           })
@@ -226,16 +253,19 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
           title: `Asistente ${cleanName}`,
           initial_prompt: promptText || undefined,
         });
+        if (!stillCurrent()) return;
         if (pairedProfileId) setProfileAnchorSession(pairedProfileId, created.id);
         openedSession = created;
       } else if (anchorSessionId) {
         if (pairedProfileId) setProfileAnchorSession(pairedProfileId, anchorSessionId);
         if (promptText) {
           await client.sendMessage(anchorSessionId, promptText);
+          if (!stillCurrent()) return;
         }
         openedSession = anchorCandidates.find((c) => c.id === anchorSessionId) ?? null;
       }
 
+      if (!stillCurrent()) return;
       onPaired?.();
       onClose();
       if (openedSession && sendToAnchorOnFinish && onOpenSession) {
@@ -248,6 +278,16 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
     } finally {
       setFinishing(false);
     }
+  };
+
+  const refreshPairedAnchors = () => {
+    const state = profileStore.getState();
+    const paired = state.profiles.find((item) => item.id === pairedProfileId);
+    if (!paired || state.activeProfileId !== pairedProfileId) {
+      setLocalError('El perfil cambio. Vuelve a verificar la conexion antes de continuar.');
+      return;
+    }
+    void loadAnchorCandidates(paired.brokerUrl, paired.token);
   };
 
   const cleanName = assistantName.trim() || 'AIPA';
@@ -325,14 +365,14 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
                 theme={theme}
                 selected={profile === 'enterprise_safe'}
                 title="Empresa Seguro (enterprise_safe)"
-                description="Solo Agentes, aprobaciones seguras y trackers corporativos. Bloquea modulos personales."
+                description="Restringe integraciones, exige aprobaciones firmadas y oculta detalles en notificaciones."
                 onPress={() => setProfile('enterprise_safe')}
               />
               <OptionCard
                 theme={theme}
                 selected={profile === 'personal'}
                 title="Personal (personal)"
-                description="Habilita todos tus modulos personales, integraciones y voz ampliada."
+                description="Permite mas integraciones y notificaciones con detalles. No lo uses para datos corporativos."
                 onPress={() => setProfile('personal')}
               />
 
@@ -393,7 +433,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
                 ]}
               >
                 <Text style={[styles.scopeText, { color: theme.colors.textSecondary }]}>
-                  Podras anadir varios entornos a la vez (por ejemplo Antigravity personal y GitHub Copilot en el trabajo) y pedirle a tu agente que agregue modulos o trackers (Jira, Notion, CI/CD) cuando lo necesites.
+                  Un perfil no aisla procesos del mismo usuario de macOS. No mezcles datos corporativos y personales con esta funcion todavia. Los agentes, trackers y notificaciones pueden enviar datos a sus proveedores. Para una separacion mas fuerte se necesitan controles del sistema y la autorizacion que corresponda.
                 </Text>
               </View>
             </View>
@@ -406,6 +446,9 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
               </Text>
               <Text style={[styles.stepHint, { color: theme.colors.textSecondary }]}>
                 Pega tu URI `aipa://pair` generado en el Mac o introduce URL y token manualmente.
+              </Text>
+              <Text style={[styles.stepHint, { color: theme.colors.textSecondary }]}>
+                Otra conexion necesita broker, puerto, credenciales, cuentas y workspaces separados. La configuracion actual no comprueba todos estos recursos ni separa automaticamente el bridge.
               </Text>
 
               <Text style={[styles.inputLabel, { color: theme.colors.textSecondary }]}>
@@ -555,7 +598,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
               </Text>
               <TextInput
                 value={brokerUrl}
-                onChangeText={setBrokerUrl}
+                onChangeText={(value) => { clearAnchorCandidates(); setBrokerUrl(value); }}
                 placeholder="https://tu-mac.ts.net"
                 placeholderTextColor={theme.colors.textMuted}
                 autoCapitalize="none"
@@ -576,7 +619,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
               </Text>
               <TextInput
                 value={token}
-                onChangeText={setToken}
+                onChangeText={(value) => { clearAnchorCandidates(); setToken(value); }}
                 placeholder="aipa_..."
                 placeholderTextColor={theme.colors.textMuted}
                 autoCapitalize="none"
@@ -605,7 +648,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
               newAnchorWorkspace={newAnchorWorkspace}
               onChangeNewAnchorWorkspace={setNewAnchorWorkspace}
               loadingAnchors={loadingAnchors}
-              onRefreshAnchors={() => void loadAnchorCandidates(brokerUrl, token)}
+              onRefreshAnchors={refreshPairedAnchors}
               sendToAnchorOnFinish={sendToAnchorOnFinish}
               onToggleSendToAnchor={setSendToAnchorOnFinish}
             />
