@@ -235,6 +235,9 @@ export const TrackersView: React.FC<TrackersViewProps> = ({
               onSwipeComplete={() => void onMarkDone(item.id)}
               onSwipeDispatch={() => void onDispatchItem(item.id)}
               onSwipeDiscard={() => confirmDiscard(item)}
+              onSwipeTests={
+                onRunTaskAction ? () => void onRunTaskAction(item, 'tests') : undefined
+              }
             >
               <View
                 style={[
