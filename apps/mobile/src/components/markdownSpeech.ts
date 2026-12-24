@@ -25,6 +25,39 @@ export function markdownToSpeechText(markdown: string, maxChars = 1800): string 
   return cleaned;
 }
 
+/**
+ * Produces a brief spoken synthesis (1-2 key sentences) instead of reading long agent walls of text.
+ */
+export function summarizeForSpeech(markdown: string, maxChars = 220): string {
+  const plain = markdownToSpeechText(markdown, Math.max(maxChars * 3, 600));
+  if (!plain) return '';
+  if (plain.length <= maxChars) return plain;
+
+  const sentences = plain
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (sentences.length === 0) {
+    return `${plain.slice(0, maxChars - 3).trim()}...`;
+  }
+
+  let acc = sentences[0];
+  for (let i = 1; i < sentences.length && i < 2; i += 1) {
+    const candidate = `${acc} ${sentences[i]}`;
+    if (candidate.length <= maxChars) {
+      acc = candidate;
+    } else {
+      break;
+    }
+  }
+
+  if (acc.length > maxChars) {
+    return `${acc.slice(0, maxChars - 3).trim()}...`;
+  }
+  return acc;
+}
+
 export function extractCodeBlock(rawBlock: string): { lang: string; code: string } {
   const firstNewline = rawBlock.indexOf('\n');
   if (firstNewline === -1) {

@@ -253,7 +253,8 @@ fn format_personal_message(session_label: &str, raw_detail: &str) -> String {
     let concise_label = if label.is_empty() { "Session" } else { label };
 
     let redacted_detail = redact_sensitive_text(raw_detail);
-    let normalized = normalize_whitespace(&redacted_detail);
+    let plain_detail = strip_markdown_for_push(&redacted_detail);
+    let normalized = normalize_whitespace(&plain_detail);
 
     if normalized.is_empty() {
         return concise_label.to_string();
@@ -265,6 +266,73 @@ fn format_personal_message(session_label: &str, raw_detail: &str) -> String {
 
 fn normalize_whitespace(input: &str) -> String {
     input.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn strip_markdown_for_push(input: &str) -> String {
+    let mut without_fences = String::with_capacity(input.len());
+    let mut in_fence = false;
+    for line in input.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") {
+            in_fence = !in_fence;
+            if in_fence {
+                without_fences.push_str(" (codigo) ");
+            }
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
+        let mut cleaned = trimmed;
+        cleaned = cleaned.trim_start_matches('#').trim_start();
+        if let Some(rest) = cleaned.strip_prefix("> ") {
+            cleaned = rest;
+        }
+        if let Some(rest) = cleaned
+            .strip_prefix("- ")
+            .or_else(|| cleaned.strip_prefix("* "))
+        {
+            cleaned = rest;
+        }
+        without_fences.push_str(cleaned);
+        without_fences.push(' ');
+    }
+
+    let mut out = String::with_capacity(without_fences.len());
+    let mut chars = without_fences.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '`' | '*' => continue,
+            '[' => {
+                let mut label = String::new();
+                let mut found_close = false;
+                for inner in chars.by_ref() {
+                    if inner == ']' {
+                        found_close = true;
+                        break;
+                    }
+                    label.push(inner);
+                }
+                if found_close && chars.peek() == Some(&'(') {
+                    chars.next();
+                    for url_ch in chars.by_ref() {
+                        if url_ch == ')' {
+                            break;
+                        }
+                    }
+                    out.push_str(&label);
+                } else {
+                    out.push('[');
+                    out.push_str(&label);
+                    if found_close {
+                        out.push(']');
+                    }
+                }
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
 }
 
 fn truncate_chars(input: &str, max_chars: usize) -> String {

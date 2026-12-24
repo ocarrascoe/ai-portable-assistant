@@ -8,7 +8,6 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import * as Speech from 'expo-speech';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { WatchBridge } from '../modules/watch-bridge';
@@ -33,7 +32,8 @@ import { MainTopBar } from './components/home/MainTopBar';
 import { NetworkHealthModal } from './components/home/NetworkHealthModal';
 import { QuickPushAndSendPill } from './components/home/QuickPushAndSendPill';
 import { SheetModalWrapper } from './components/home/SheetModalWrapper';
-import { markdownToSpeechText } from './components/markdownSpeech';
+import { markdownToSpeechText, summarizeForSpeech } from './components/markdownSpeech';
+import { speakConcise, stopSpeech } from './services/ttsService';
 import { NotificationCenterModal } from './components/notifications/NotificationCenterModal';
 import { OnboardingWizardModal } from './components/onboarding/OnboardingWizardModal';
 import { ConversationsModal } from './components/sessions/ConversationsModal';
@@ -416,10 +416,9 @@ const AipaMainScreen: React.FC = () => {
           }
 
           if (ttsEnabledRef.current) {
-            const speech = markdownToSpeechText(`${session.title}. ${summary}`, 600);
+            const speech = summarizeForSpeech(`${session.title}. ${summary}`, 220);
             if (speech) {
-              Speech.stop();
-              Speech.speak(speech, { language: 'es-ES', rate: 1.04 });
+              void speakConcise(speech);
             }
           }
         }
@@ -602,7 +601,7 @@ const AipaMainScreen: React.FC = () => {
   const handleToggleTts = () => {
     const next = !ttsEnabled;
     setTtsEnabled(next);
-    if (!next) Speech.stop();
+    if (!next) stopSpeech();
     void saveTtsPreference(next);
     setStatusNotice(next ? 'Lectura automatica activada' : 'Lectura automatica desactivada');
   };

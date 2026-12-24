@@ -732,3 +732,14 @@ async fn notification_history_store_tracks_unread_mark_read_and_push_tokens() {
     assert_eq!(snap.token_count, 1);
     assert!(snap.ntfy_configured);
 }
+
+#[test]
+fn personal_notification_strips_markdown_for_clean_push() {
+    let raw = "## Listo\n**Build** verde con `cargo test` y [logs](https://example.com/logs).\n```sh\necho ok\n```";
+    let formatted =
+        aipa_broker::notifications::format_notification_message(SecurityProfile::Personal, "KomaBOT", raw);
+    assert!(!formatted.contains("**"));
+    assert!(!formatted.contains('`'));
+    assert!(!formatted.contains("https://example.com/logs"));
+    assert!(formatted.contains("Build verde con cargo test y logs."));
+}
