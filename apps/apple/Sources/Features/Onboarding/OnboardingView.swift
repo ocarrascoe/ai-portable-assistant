@@ -249,7 +249,7 @@ struct OnboardingView: View {
                 VStack(spacing: 10) {
                     CopyCommandCard(
                         title: "Copiar URI de emparejamiento",
-                        command: "bash scripts/aipa-pair-uri.sh | pbcopy",
+                        command: "cat ~/.aipa/pairing.uri | pbcopy",
                         palette: palette
                     )
                     CopyCommandCard(
