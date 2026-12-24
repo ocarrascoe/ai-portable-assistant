@@ -1,0 +1,180 @@
+import AipaCore
+import SwiftUI
+
+struct RootView: View {
+    @Bindable var store: AppStore
+    var recorder: AudioRecorderService
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var showApprovalsSheet = false
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Group {
+                if sizeClass == .regular {
+                    regularSplitLayout
+                } else {
+                    compactTabLayout
+                }
+            }
+            .background(store.palette.background)
+
+            if let banner = store.errorBanner {
+                BannerStrip(
+                    text: banner,
+                    icon: "exclamationmark.triangle.fill",
+                    tint: store.palette.error,
+                    background: store.palette.card,
+                    border: store.palette.error.opacity(0.6)
+                ) {
+                    store.errorBanner = nil
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 6)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            } else if let notice = store.statusNotice {
+                BannerStrip(
+                    text: notice,
+                    icon: "checkmark.circle.fill",
+                    tint: store.palette.speaking,
+                    background: store.palette.card,
+                    border: store.palette.speaking.opacity(0.5)
+                ) {
+                    store.statusNotice = nil
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 6)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: store.errorBanner)
+        .animation(.easeInOut(duration: 0.2), value: store.statusNotice)
+        .sensoryFeedback(.impact(weight: .light), trigger: store.hapticTrigger)
+        .sheet(isPresented: $showApprovalsSheet) {
+            ApprovalsView(store: store)
+        }
+    }
+
+    @ViewBuilder
+    private var compactTabLayout: some View {
+        if #available(iOS 18, *) {
+            TabView(selection: $store.selectedTab) {
+                Tab("Inicio", systemImage: "sparkles", value: RootTab.home) {
+                    HomeGalaxyView(store: store, recorder: recorder, onOpenApprovals: { showApprovalsSheet = true })
+                }
+                .badge(store.pendingApprovals.count)
+
+                Tab("Chats", systemImage: "bubble.left.and.bubble.right.fill", value: RootTab.sessions) {
+                    SessionsListView(store: store, recorder: recorder)
+                }
+
+                Tab("Proyectos", systemImage: "checklist", value: RootTab.projects) {
+                    ProjectsView(store: store)
+                }
+
+                Tab("Modulos", systemImage: "square.grid.2x2.fill", value: RootTab.modules) {
+                    ModulesView(store: store)
+                }
+
+                Tab("Ajustes", systemImage: "gearshape.fill", value: RootTab.settings) {
+                    SettingsView(store: store)
+                }
+            }
+        } else {
+            TabView(selection: $store.selectedTab) {
+                HomeGalaxyView(store: store, recorder: recorder, onOpenApprovals: { showApprovalsSheet = true })
+                    .tabItem { Label("Inicio", systemImage: "sparkles") }
+                    .badge(store.pendingApprovals.count)
+                    .tag(RootTab.home)
+
+                SessionsListView(store: store, recorder: recorder)
+                    .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right.fill") }
+                    .tag(RootTab.sessions)
+
+                ProjectsView(store: store)
+                    .tabItem { Label("Proyectos", systemImage: "checklist") }
+                    .tag(RootTab.projects)
+
+                ModulesView(store: store)
+                    .tabItem { Label("Modulos", systemImage: "square.grid.2x2.fill") }
+                    .tag(RootTab.modules)
+
+                SettingsView(store: store)
+                    .tabItem { Label("Ajustes", systemImage: "gearshape.fill") }
+                    .tag(RootTab.settings)
+            }
+        }
+    }
+
+    private var regularSplitLayout: some View {
+        NavigationSplitView {
+            List {
+                ForEach(RootTab.allCases) { tab in
+                    Button {
+                        store.selectedTab = tab
+                    } label: {
+                        HStack {
+                            Label(tabTitle(tab), systemImage: tabIcon(tab))
+                            Spacer()
+                            if tab == .home && !store.pendingApprovals.isEmpty {
+                                Text(store.pendingApprovals.count, format: .number)
+                                    .font(.caption.bold())
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(store.palette.waiting, in: Capsule())
+                                    .foregroundStyle(.black)
+                            }
+                        }
+                    }
+                    .listRowBackground(store.selectedTab == tab ? store.palette.elevated : Color.clear)
+                }
+
+                if !store.pendingApprovals.isEmpty {
+                    Section("Accion requerida") {
+                        Button {
+                            showApprovalsSheet = true
+                        } label: {
+                            Label("Revisar aprobaciones (\(store.pendingApprovals.count))", systemImage: "shield.lefthalf.filled")
+                                .foregroundStyle(store.palette.waiting)
+                        }
+                    }
+                }
+            }
+            .navigationTitle(store.assistantName)
+            .scrollContentBackground(.hidden)
+            .background(store.palette.card)
+        } detail: {
+            switch store.selectedTab {
+            case .home:
+                HomeGalaxyView(store: store, recorder: recorder, onOpenApprovals: { showApprovalsSheet = true })
+            case .sessions:
+                SessionsListView(store: store, recorder: recorder)
+            case .projects:
+                ProjectsView(store: store)
+            case .modules:
+                ModulesView(store: store)
+            case .settings:
+                SettingsView(store: store)
+            }
+        }
+    }
+
+    private func tabTitle(_ tab: RootTab) -> String {
+        switch tab {
+        case .home: return "Inicio"
+        case .sessions: return "Chats"
+        case .projects: return "Proyectos"
+        case .modules: return "Modulos"
+        case .settings: return "Ajustes"
+        }
+    }
+
+    private func tabIcon(_ tab: RootTab) -> String {
+        switch tab {
+        case .home: return "sparkles"
+        case .sessions: return "bubble.left.and.bubble.right.fill"
+        case .projects: return "checklist"
+        case .modules: return "square.grid.2x2.fill"
+        case .settings: return "gearshape.fill"
+        }
+    }
+}

@@ -1,0 +1,570 @@
+import AipaCore
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+#if canImport(UIKit)
+import UIKit
+#endif
+
+struct PendingAttachment: Identifiable, Sendable {
+    let id = UUID()
+    let filename: String
+    let mimeType: String
+    let data: Data
+    let iconName: String
+}
+
+struct TranscriptView: View {
+    @Bindable var store: AppStore
+    var recorder: AudioRecorderService
+    let session: AgentSession
+
+    @State private var draft = ""
+    @State private var selectedModel: String = ""
+    @State private var pendingAttachments: [PendingAttachment] = []
+    @State private var selectedPhotoItems: [PhotosPickerItem] = []
+    @State private var showPhotoPicker = false
+    @State private var showCamera = false
+    @State private var showFileImporter = false
+    @State private var showQuickPromptEditor = false
+    @State private var isUploading = false
+
+    private var palette: AipaPalette { store.palette }
+
+    private var liveSession: AgentSession {
+        store.sessions.first(where: { $0.id == session.id }) ?? session
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let action = store.transcriptCurrentAction, store.transcriptLiveRunning || liveSession.isRunning {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .tint(palette.working)
+                    Text(action)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(palette.working)
+                        .lineLimit(1)
+                    Spacer()
+                    Button("Detener") {
+                        Task { await store.stopSession(session.id) }
+                    }
+                    .font(.caption.bold())
+                    .foregroundStyle(palette.error)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(palette.elevated)
+            }
+
+            if !liveSession.pendingInteractions.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 10) {
+                        ForEach(liveSession.pendingInteractions) { interaction in
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(interaction.title)
+                                    .font(.caption.bold())
+                                    .foregroundStyle(palette.waiting)
+                                    .lineLimit(1)
+                                HStack(spacing: 8) {
+                                    Button("Rechazar") {
+                                        Task { await store.respondToInteraction(sessionId: session.id, interaction: interaction, approved: false) }
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                    Button("Aprobar") {
+                                        Task { await store.respondToInteraction(sessionId: session.id, interaction: interaction, approved: true) }
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(palette.accentPrimary)
+                                    .foregroundStyle(.black)
+                                    .controlSize(.small)
+                                }
+                            }
+                            .padding(10)
+                            .background(palette.card, in: .rect(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.waiting.opacity(0.6), lineWidth: 1))
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                }
+                .scrollIndicators(.hidden)
+                .background(palette.background)
+            }
+
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        if store.transcriptHasMore {
+                            Button("Cargar mensajes anteriores") {
+                                Task { await store.loadOlderTranscript(sessionId: session.id) }
+                            }
+                            .font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                        }
+
+                        ForEach(store.transcript) { msg in
+                            TranscriptBubble(message: msg, palette: palette)
+                                .id(msg.id)
+                        }
+                    }
+                    .padding(12)
+                }
+                .onChange(of: store.transcript.last?.id) { _, lastId in
+                    guard let lastId else { return }
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        proxy.scrollTo(lastId, anchor: .bottom)
+                    }
+                }
+            }
+            .background(palette.background)
+
+            composerArea
+        }
+        .navigationTitle(liveSession.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("Modelo", selection: $selectedModel) {
+                        Text("Por defecto").tag("")
+                        ForEach(AvailableModels.catalog, id: \.id) { entry in
+                            Text(entry.label).tag(entry.id)
+                        }
+                    }
+                    Divider()
+                    Button {
+                        showQuickPromptEditor = true
+                    } label: {
+                        Label("Editar accesos rapidos", systemImage: "bolt.fill")
+                    }
+                    Button {
+                        if let lastBot = store.transcript.last(where: { !$0.isUser }) {
+                            SpeechSynthesizer.shared.speakConcise(lastBot.content)
+                        }
+                    } label: {
+                        Label("Leer ultima respuesta", systemImage: "speaker.wave.2.fill")
+                    }
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                }
+            }
+        }
+        .onChange(of: selectedModel) { _, newModel in
+            guard !newModel.isEmpty, let client = store.activeClient else { return }
+            Task {
+                do {
+                    try await client.setSessionModel(sessionId: session.id, model: newModel)
+                    store.showNotice("Modelo: \(newModel)")
+                } catch {
+                    store.errorBanner = error.localizedDescription
+                }
+            }
+        }
+        .task(id: session.id) {
+            store.openTranscriptSessionId = session.id
+            selectedModel = liveSession.model ?? ""
+            await store.loadTranscript(sessionId: session.id)
+        }
+        .onDisappear {
+            if store.openTranscriptSessionId == session.id {
+                store.openTranscriptSessionId = nil
+            }
+        }
+        .photosPicker(
+            isPresented: $showPhotoPicker,
+            selection: $selectedPhotoItems,
+            maxSelectionCount: 5,
+            matching: .any(of: [.images, .videos])
+        )
+        .onChange(of: selectedPhotoItems) { _, items in
+            Task { await importPhotoPickerItems(items) }
+        }
+        .fileImporter(
+            isPresented: $showFileImporter,
+            allowedContentTypes: [.image, .movie, .mpeg4Movie, .pdf, .plainText, .data],
+            allowsMultipleSelection: true
+        ) { result in
+            Task { await importFiles(result) }
+        }
+        #if canImport(UIKit)
+        .sheet(isPresented: $showCamera) {
+            CameraCaptureView { image in
+                if let jpeg = image.jpegData(compressionQuality: 0.82) {
+                    pendingAttachments.append(
+                        PendingAttachment(
+                            filename: "captura-\(Int(Date().timeIntervalSince1970)).jpg",
+                            mimeType: "image/jpeg",
+                            data: jpeg,
+                            iconName: "camera.fill"
+                        )
+                    )
+                }
+            }
+        }
+        #endif
+        .sheet(isPresented: $showQuickPromptEditor) {
+            QuickPromptEditorSheet(store: store)
+        }
+    }
+
+    private var composerArea: some View {
+        VStack(spacing: 8) {
+            // Quick prompt chips
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(store.quickPrompts) { chip in
+                        Button {
+                            if chip.mode == .send {
+                                Task { await sendCombined(textOverride: chip.prompt) }
+                            } else {
+                                draft = draft.isEmpty ? chip.prompt : "\(draft)\n\(chip.prompt)"
+                            }
+                        } label: {
+                            Text(chip.label)
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(palette.elevated, in: Capsule())
+                                .foregroundStyle(chip.mode == .send ? palette.accentPrimary : palette.textPrimary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+            .scrollIndicators(.hidden)
+
+            // Pending attachments preview strip
+            if !pendingAttachments.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(pendingAttachments) { item in
+                            HStack(spacing: 6) {
+                                Image(systemName: item.iconName)
+                                    .font(.caption)
+                                    .foregroundStyle(palette.accentPrimary)
+                                Text(item.filename)
+                                    .font(.caption2)
+                                    .lineLimit(1)
+                                    .frame(maxWidth: 110)
+                                Button {
+                                    pendingAttachments.removeAll { $0.id == item.id }
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(palette.textSecondary)
+                                }
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .background(palette.elevated, in: Capsule())
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                }
+                .scrollIndicators(.hidden)
+            }
+
+            HStack(spacing: 6) {
+                Menu {
+                    Button { showPhotoPicker = true } label: {
+                        Label("Galeria (fotos y videos)", systemImage: "photo.on.rectangle.angled")
+                    }
+                    #if canImport(UIKit)
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        Button { showCamera = true } label: {
+                            Label("Camara", systemImage: "camera.fill")
+                        }
+                    }
+                    #endif
+                    Button { showFileImporter = true } label: {
+                        Label("Archivo o video", systemImage: "doc.fill")
+                    }
+                } label: {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.system(size: 28))
+                        .foregroundStyle(palette.accentPrimary)
+                        .frame(width: 40, height: 40)
+                }
+                .accessibilityLabel("Adjuntar foto, video o documento")
+
+                TextField("Mensaje...", text: $draft, axis: .vertical)
+                    .lineLimit(1...5)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(palette.elevated, in: .rect(cornerRadius: 16))
+                    .foregroundStyle(palette.textPrimary)
+
+                Button {
+                    Task { await toggleVoiceAndSendWithAttachments() }
+                } label: {
+                    Image(systemName: recorder.isRecording ? "stop.circle.fill" : "mic.circle.fill")
+                        .font(.system(size: 30))
+                        .foregroundStyle(recorder.isRecording ? palette.listening : palette.textSecondary)
+                        .frame(width: 40, height: 40)
+                }
+                .accessibilityLabel(recorder.isRecording ? "Detener grabacion y enviar" : "Grabar voz")
+
+                Button {
+                    Task { await sendCombined(textOverride: nil) }
+                } label: {
+                    if isUploading {
+                        ProgressView()
+                            .frame(width: 36, height: 36)
+                    } else {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.system(size: 30))
+                            .foregroundStyle(canSend ? palette.accentPrimary : palette.textSecondary)
+                            .frame(width: 40, height: 40)
+                    }
+                }
+                .disabled(!canSend || isUploading || store.isBusy)
+                .accessibilityLabel("Enviar mensaje y adjuntos")
+            }
+            .padding(.horizontal, 10)
+            .padding(.bottom, 8)
+        }
+        .padding(.top, 8)
+        .background(palette.card)
+    }
+
+    private var canSend: Bool {
+        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty
+    }
+
+    private func sendCombined(textOverride: String?) async {
+        guard let client = store.activeClient else { return }
+        let baseText = (textOverride ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !baseText.isEmpty || !pendingAttachments.isEmpty else { return }
+
+        let attachmentsToUpload = pendingAttachments
+        if textOverride == nil { draft = "" }
+        pendingAttachments = []
+        isUploading = true
+        defer { isUploading = false }
+
+        var lines: [String] = []
+        if !baseText.isEmpty { lines.append(baseText) }
+
+        for item in attachmentsToUpload {
+            do {
+                let saved = try await client.uploadAttachment(
+                    sessionId: session.id,
+                    filename: item.filename,
+                    mimeType: item.mimeType,
+                    data: item.data
+                )
+                lines.append("[Archivo adjunto (\(saved.kind)): \(saved.path)]")
+            } catch {
+                store.errorBanner = "Error subiendo \(item.filename): \(error.localizedDescription)"
+            }
+        }
+
+        let payload = lines.joined(separator: "\n")
+        guard !payload.isEmpty else { return }
+        await store.sendMessage(
+            to: session.id,
+            text: payload,
+            model: selectedModel.isEmpty ? nil : selectedModel
+        )
+    }
+
+    private func toggleVoiceAndSendWithAttachments() async {
+        guard let client = store.activeClient else { return }
+        if recorder.isRecording {
+            guard let url = recorder.stopRecordingURL() else { return }
+            defer { try? FileManager.default.removeItem(at: url) }
+            recorder.isTranscribing = true
+            defer { recorder.isTranscribing = false }
+            do {
+                let res = try await client.transcribeAudio(fileURL: url)
+                let spoken = res.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                let combined = [draft.trimmingCharacters(in: .whitespacesAndNewlines), spoken]
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " ")
+                guard !combined.isEmpty || !pendingAttachments.isEmpty else { return }
+                if store.reviewVoiceBeforeSend {
+                    draft = combined
+                } else {
+                    await sendCombined(textOverride: combined)
+                    draft = ""
+                }
+            } catch {
+                store.errorBanner = error.localizedDescription
+            }
+        } else {
+            _ = await recorder.startRecording()
+        }
+    }
+
+    private func importPhotoPickerItems(_ items: [PhotosPickerItem]) async {
+        for item in items {
+            let isVideo = item.supportedContentTypes.contains { $0.conforms(to: .movie) || $0.conforms(to: .video) }
+            if let data = try? await item.loadTransferable(type: Data.self) {
+                let ext = isVideo ? "mp4" : "jpg"
+                let mime = isVideo ? "video/mp4" : "image/jpeg"
+                let icon = isVideo ? "video.fill" : "photo.fill"
+                pendingAttachments.append(
+                    PendingAttachment(
+                        filename: "media-\(Int(Date().timeIntervalSince1970))-\(pendingAttachments.count + 1).\(ext)",
+                        mimeType: mime,
+                        data: data,
+                        iconName: icon
+                    )
+                )
+            }
+        }
+        selectedPhotoItems = []
+    }
+
+    private func importFiles(_ result: Result<[URL], Error>) async {
+        switch result {
+        case .success(let urls):
+            for url in urls {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                guard let data = try? Data(contentsOf: url) else { continue }
+                let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+                let icon = mime.hasPrefix("video/") ? "video.fill" : (mime.hasPrefix("image/") ? "photo.fill" : "doc.fill")
+                pendingAttachments.append(
+                    PendingAttachment(
+                        filename: url.lastPathComponent,
+                        mimeType: mime,
+                        data: data,
+                        iconName: icon
+                    )
+                )
+            }
+        case .failure(let err):
+            store.errorBanner = err.localizedDescription
+        }
+    }
+}
+
+private struct TranscriptBubble: View {
+    let message: TranscriptMessage
+    let palette: AipaPalette
+
+    var body: some View {
+        HStack {
+            if message.isUser { Spacer(minLength: 44) }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(message.content)
+                    .font(.subheadline)
+                    .foregroundStyle(message.isUser ? .black : palette.textPrimary)
+                    .textSelection(.enabled)
+                if !message.timestamp.isEmpty {
+                    Text(String(message.timestamp.prefix(16)).replacingOccurrences(of: "T", with: " "))
+                        .font(.caption2)
+                        .foregroundStyle(message.isUser ? .black.opacity(0.6) : palette.textSecondary)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(
+                message.isUser ? palette.accentPrimary : palette.card,
+                in: .rect(cornerRadius: 14)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(message.isUser ? Color.clear : palette.border, lineWidth: 1)
+            )
+            if !message.isUser { Spacer(minLength: 32) }
+        }
+    }
+}
+
+private struct QuickPromptEditorSheet: View {
+    @Bindable var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var items: [QuickPromptChip] = []
+    @State private var newLabel = ""
+    @State private var newPrompt = ""
+    @State private var newMode: QuickPromptChip.Mode = .send
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Anadir acceso rapido") {
+                    TextField("Etiqueta corta", text: $newLabel)
+                    TextField("Prompt", text: $newPrompt, axis: .vertical)
+                        .lineLimit(2...4)
+                    Picker("Accion", selection: $newMode) {
+                        Text("Enviar directo").tag(QuickPromptChip.Mode.send)
+                        Text("Insertar en texto").tag(QuickPromptChip.Mode.insert)
+                    }
+                    Button("Agregar") {
+                        let lbl = newLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let prm = newPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !lbl.isEmpty, !prm.isEmpty else { return }
+                        items.append(QuickPromptChip(label: lbl, prompt: prm, mode: newMode))
+                        newLabel = ""
+                        newPrompt = ""
+                    }
+                }
+                Section("Configurados") {
+                    ForEach(items) { chip in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(chip.label).font(.subheadline.bold())
+                            Text(chip.prompt).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                    }
+                    .onDelete { offsets in
+                        items.remove(atOffsets: offsets)
+                    }
+                }
+            }
+            .navigationTitle("Accesos rapidos")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancelar") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Guardar") {
+                        store.saveQuickPrompts(items)
+                        dismiss()
+                    }
+                }
+            }
+            .onAppear { items = store.quickPrompts }
+        }
+    }
+}
+
+#if canImport(UIKit)
+private struct CameraCaptureView: UIViewControllerRepresentable {
+    let onImage: (UIImage) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
+        let parent: CameraCaptureView
+        init(parent: CameraCaptureView) { self.parent = parent }
+
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            if let image = info[.originalImage] as? UIImage {
+                parent.onImage(image)
+            }
+            parent.dismiss()
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            parent.dismiss()
+        }
+    }
+}
+#endif

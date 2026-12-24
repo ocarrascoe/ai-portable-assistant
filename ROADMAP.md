@@ -15,8 +15,8 @@ This roadmap tracks current platform/agent support and upcoming milestones for *
 
 ## Upcoming Milestones
 
-### AIPA-01 — Android Client & Wear OS Companion (`planned`)
-- Package `apps/mobile` for Android phones/tablets via Expo (`dev.aipa.assistant`).
+### AIPA-01 — Kotlin Android Client & Wear OS Companion (`planned`)
+- Native Kotlin + Jetpack Compose client in `apps/android/` sharing the exact `/v1/*` broker contract.
 - Add `ntfy` / Firebase background notification actions for quick approvals from Android lock screen.
 - Add companion Wear OS quick voice capture and session status tile mirroring `AipaWatch`.
 
@@ -49,3 +49,11 @@ This roadmap tracks current platform/agent support and upcoming milestones for *
 ### AIPA-08 — Private Companion Fork Alignment (`in_progress`)
 - Stabilize `ai-portable-assistant` as the clean, generic, enterprise-safe upstream base (`dev.aipa.assistant`).
 - Keep personal or company-specific customizations layered cleanly in downstream private forks with feature parity (models, security, performance).
+
+### AIPA-09 — 100% Native Apple Client (`apps/apple/`, `implemented`)
+- Swift 6 + SwiftUI monorepo client targeting **iPhone (iOS 17+)**, **iPad (iPadOS 17+)**, and **Apple Watch (watchOS 10+)** with zero React Native, Expo, Node, or CocoaPods.
+- Shared `AipaCore` SwiftPM package (`Models`, `KeychainStore`, `CryptoKit` Ed25519 `ApprovalSigner`, `AipaBrokerClient`, `SSEStreamClient`, `MarkdownSpeech`, `SpeechSynthesizer`, `AipaTheme`) with unit tests runnable via `swift test`.
+- Generated cleanly via XcodeGen (`apps/apple/project.yml`) and deployed with `scripts/deploy_apple_native.sh`.
+
+### AIPA-10 — Optional Flutter Cross-Platform Client (`planned`)
+- Optional Dart + Flutter client in `apps/flutter/` implementing the same `/v1/*` broker contract, Ed25519 approval signing, SSE live sync, and modular extension registry.

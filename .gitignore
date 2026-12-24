@@ -23,6 +23,14 @@ apps/mobile/ios/
 apps/mobile/targets/*/Assets.xcassets/
 apps/mobile/packages/precompile/
 
+# Native Swift / XcodeGen generated artifacts
+apps/apple/*.xcodeproj/
+apps/apple/Packages/*/.build/
+apps/apple/Packages/*/.swiftpm/
+apps/apple/Sources/Info.plist
+apps/apple/WatchApp/Info.plist
+DerivedData/
+
 # OS & editors
 .DS_Store
 *.swp

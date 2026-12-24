@@ -1,0 +1,104 @@
+name: AIPA
+options:
+  bundleIdPrefix: dev.aipa
+  deploymentTarget:
+    iOS: "17.0"
+    watchOS: "10.0"
+  createIntermediateGroups: true
+packages:
+  AipaCore:
+    path: Packages/AipaCore
+settings:
+  base:
+    AIPA_APP_NAME: AIPA
+    SWIFT_STRICT_CONCURRENCY: complete
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+targets:
+  AIPA:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Sources
+    dependencies:
+      - package: AipaCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.aipa.assistant
+        PRODUCT_NAME: AIPA
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_PREVIEWS: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        SUPPORTS_MACCATALYST: NO
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: "$(AIPA_APP_NAME)"
+        CFBundleShortVersionString: "1.0.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UIRequiresFullScreen: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.aipa.assistant
+            CFBundleURLSchemes:
+              - aipa
+        NSMicrophoneUsageDescription: "Permite grabar notas de voz para enviarlas a tus agentes."
+        NSCameraUsageDescription: "Permite capturar fotos para compartirlas con tus agentes."
+        NSPhotoLibraryUsageDescription: "Permite adjuntar imagenes y videos desde tu galeria."
+        NSFaceIDUsageDescription: "Protege la aprobacion remota de comandos y cambios con biometria."
+        NSLocalNetworkUsageDescription: "Permite conectar con tu broker local en la red de casa o Tailscale."
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: false
+          NSAllowsLocalNetworking: true
+  AipaWatch:
+    type: application
+    platform: watchOS
+    deploymentTarget: "10.0"
+    sources:
+      - path: WatchApp
+        excludes:
+          - Info.plist
+    info:
+      path: WatchApp/Info.plist
+      properties:
+        CFBundleDisplayName: "$(AIPA_APP_NAME)"
+        CFBundleShortVersionString: "1.0.0"
+        CFBundleVersion: "1"
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: dev.aipa.assistant
+        CFBundleURLTypes:
+          - CFBundleURLSchemes:
+              - aipawatch
+        NSMicrophoneUsageDescription: "Permite grabar notas de voz desde el Apple Watch."
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: false
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.aipa.assistant.watchkitapp
+        PRODUCT_NAME: AipaWatch
+        SWIFT_VERSION: "5.0"
+        SKIP_INSTALL: NO
+schemes:
+  AIPA:
+    build:
+      targets:
+        AIPA: all
+    run:
+      config: Debug
+  AipaWatch:
+    build:
+      targets:
+        AipaWatch: all
+    run:
+      config: Debug
