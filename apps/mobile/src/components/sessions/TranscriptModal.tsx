@@ -74,7 +74,11 @@ interface Props {
     responses?: QuestionAnswerPayload[],
   ) => Promise<void>;
   onStartVoice: () => Promise<void>;
-  onStopVoice: (reviewMode: boolean) => Promise<void>;
+  onStopVoice: (
+    reviewMode: boolean,
+    attachmentNotes?: string[],
+    onSent?: () => void,
+  ) => Promise<void>;
   onCancelVoice: () => Promise<void>;
 }
 

@@ -40,7 +40,11 @@ interface Props {
   onOpenChipsEditor: () => void;
   onSendMessage: (text: string) => Promise<void>;
   onStartVoice: () => Promise<void>;
-  onStopVoice: (reviewMode: boolean) => Promise<void>;
+  onStopVoice: (
+    reviewMode: boolean,
+    attachmentNotes?: string[],
+    onSent?: () => void,
+  ) => Promise<void>;
   onCancelVoice: () => Promise<void>;
   onRetryVoiceClip: (clip: VoiceClipHistoryItem) => Promise<void>;
   onDismissVoiceClip: (id: string) => Promise<void>;
@@ -240,7 +244,12 @@ export const TranscriptFooter: React.FC<Props> = ({
         {isRecording ? (
           <>
             <TouchableOpacity
-              onPress={() => void onStopVoice(reviewBeforeSend)}
+              onPress={() => {
+                const notes = pendingAttachments.map(
+                  (att) => `[Archivo adjunto (${att.saved.kind}): ${att.saved.path}]`,
+                );
+                void onStopVoice(reviewBeforeSend, notes, () => setPendingAttachments([]));
+              }}
               style={[s.voiceBtn, { backgroundColor: appTheme.planet.listeningColor, flex: 1 }]}
             >
               <Text style={[s.voiceBtnText, { color: appTheme.planet.badgeTextColor }]}>

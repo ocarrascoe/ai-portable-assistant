@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Animated,
   PanResponder,
@@ -19,9 +19,9 @@ interface SwipeableTaskCardProps {
   children: React.ReactNode;
 }
 
-const SWIPE_RIGHT_LIMIT = 96;
-const SWIPE_LEFT_LIMIT = -132;
-const ACTIVATE_DX = 16;
+const SWIPE_RIGHT_LIMIT = 104;
+const SWIPE_LEFT_LIMIT = -136;
+const ACTIVATE_DX = 10;
 
 export const SwipeableTaskCard: React.FC<SwipeableTaskCardProps> = ({
   theme,
@@ -33,50 +33,72 @@ export const SwipeableTaskCard: React.FC<SwipeableTaskCardProps> = ({
   children,
 }) => {
   const translateX = useRef(new Animated.Value(0)).current;
-  const openSideRef = useRef<'none' | 'left' | 'right'>('none');
+  const openSideRef = useRef<'none' | 'left'>('none');
+  const [showActions, setShowActions] = useState(false);
 
-  const animateTo = (toValue: number, side: 'none' | 'left' | 'right') => {
+  const animateTo = (toValue: number, side: 'none' | 'left', after?: () => void) => {
     openSideRef.current = side;
+    if (side !== 'none') {
+      setShowActions(true);
+    }
     Animated.spring(translateX, {
       toValue,
       useNativeDriver: true,
-      tension: 120,
-      friction: 14,
-    }).start();
+      speed: 22,
+      bounciness: 3,
+    }).start(({ finished }) => {
+      if (finished && side === 'none') {
+        setShowActions(false);
+      }
+      if (finished && after) {
+        after();
+      }
+    });
   };
 
   const panResponder = useMemo(
     () =>
       PanResponder.create({
+        onMoveShouldSetPanResponderCapture: (_, g) =>
+          !disabled && Math.abs(g.dx) > ACTIVATE_DX && Math.abs(g.dx) > Math.abs(g.dy) * 1.3,
         onMoveShouldSetPanResponder: (_, g) =>
-          !disabled && Math.abs(g.dx) > ACTIVATE_DX && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
+          !disabled && Math.abs(g.dx) > ACTIVATE_DX && Math.abs(g.dx) > Math.abs(g.dy) * 1.3,
+        onPanResponderGrant: () => {
+          setShowActions(true);
+        },
         onPanResponderMove: (_, g) => {
-          const base =
-            openSideRef.current === 'left'
-              ? SWIPE_LEFT_LIMIT
-              : openSideRef.current === 'right'
-                ? SWIPE_RIGHT_LIMIT
-                : 0;
+          const base = openSideRef.current === 'left' ? SWIPE_LEFT_LIMIT : 0;
           const next = Math.max(
-            SWIPE_LEFT_LIMIT - 20,
-            Math.min(SWIPE_RIGHT_LIMIT + 20, base + g.dx),
+            SWIPE_LEFT_LIMIT - 16,
+            Math.min(SWIPE_RIGHT_LIMIT + 16, base + g.dx),
           );
           translateX.setValue(next);
         },
         onPanResponderRelease: (_, g) => {
-          if (g.dx > 52 && !isDone) {
-            animateTo(0, 'none');
-            onSwipeComplete();
+          if (openSideRef.current === 'left') {
+            if (g.dx > 28 || g.vx > 0.25) {
+              animateTo(0, 'none');
+            } else {
+              animateTo(SWIPE_LEFT_LIMIT, 'left');
+            }
             return;
           }
-          if (g.dx < -48) {
+          if ((g.dx > 56 || g.vx > 0.4) && !isDone) {
+            animateTo(0, 'none', onSwipeComplete);
+            return;
+          }
+          if (g.dx < -38 || g.vx < -0.35) {
             animateTo(SWIPE_LEFT_LIMIT, 'left');
             return;
           }
           animateTo(0, 'none');
         },
         onPanResponderTerminate: () => {
-          animateTo(0, 'none');
+          if (openSideRef.current === 'left') {
+            animateTo(SWIPE_LEFT_LIMIT, 'left');
+          } else {
+            animateTo(0, 'none');
+          }
         },
       }),
     [disabled, isDone, onSwipeComplete, translateX],
@@ -84,55 +106,57 @@ export const SwipeableTaskCard: React.FC<SwipeableTaskCardProps> = ({
 
   return (
     <View style={styles.wrapper}>
-      <View style={styles.actionsBg}>
-        <Pressable
-          onPress={() => {
-            animateTo(0, 'none');
-            onSwipeComplete();
-          }}
-          disabled={disabled || isDone}
-          style={[
-            styles.bgLeft,
-            { backgroundColor: theme.colors.activeChipBg, opacity: isDone ? 0.45 : 1 },
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel="Completar tarea"
-        >
-          <Text style={[styles.bgText, { color: theme.colors.activeChipText }]}>
-            {isDone ? 'Hecha' : 'Completar'}
-          </Text>
-        </Pressable>
+      {showActions ? (
+        <View style={[styles.actionsBg, { backgroundColor: theme.colors.bgModal }]}>
+          <Pressable
+            onPress={() => {
+              animateTo(0, 'none', onSwipeComplete);
+            }}
+            disabled={disabled || isDone}
+            style={[
+              styles.bgLeft,
+              { backgroundColor: theme.colors.activeChipBg, opacity: isDone ? 0.45 : 1 },
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Completar tarea"
+          >
+            <Text style={[styles.bgText, { color: theme.colors.activeChipText }]}>
+              {isDone ? 'Hecha' : 'Completar'}
+            </Text>
+          </Pressable>
 
-        <View style={styles.bgRightGroup}>
-          <Pressable
-            onPress={() => {
-              animateTo(0, 'none');
-              onSwipeDispatch();
-            }}
-            disabled={disabled}
-            style={[styles.bgRightBtn, { backgroundColor: theme.colors.accentPrimarySoft }]}
-            accessibilityRole="button"
-            accessibilityLabel="Despachar tarea"
-          >
-            <Text style={[styles.bgText, { color: theme.colors.accentPrimary }]}>Enviar</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => {
-              animateTo(0, 'none');
-              onSwipeDiscard();
-            }}
-            disabled={disabled}
-            style={[styles.bgRightBtn, { backgroundColor: theme.colors.dangerBg }]}
-            accessibilityRole="button"
-            accessibilityLabel="Cerrar tarea"
-          >
-            <Text style={[styles.bgText, { color: theme.colors.danger }]}>Cerrar</Text>
-          </Pressable>
+          <View style={styles.bgRightGroup}>
+            <Pressable
+              onPress={() => {
+                animateTo(0, 'none', onSwipeDispatch);
+              }}
+              disabled={disabled}
+              style={[styles.bgRightBtn, { backgroundColor: theme.colors.accentPrimarySoft }]}
+              accessibilityRole="button"
+              accessibilityLabel="Despachar tarea"
+            >
+              <Text style={[styles.bgText, { color: theme.colors.accentPrimary }]}>Enviar</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                animateTo(0, 'none', onSwipeDiscard);
+              }}
+              disabled={disabled}
+              style={[styles.bgRightBtn, { backgroundColor: theme.colors.dangerBg }]}
+              accessibilityRole="button"
+              accessibilityLabel="Cerrar tarea"
+            >
+              <Text style={[styles.bgText, { color: theme.colors.danger }]}>Cerrar</Text>
+            </Pressable>
+          </View>
         </View>
-      </View>
+      ) : null}
 
       <Animated.View
-        style={{ transform: [{ translateX }] }}
+        style={[
+          styles.foreground,
+          { backgroundColor: theme.colors.bgModal, transform: [{ translateX }] },
+        ]}
         {...panResponder.panHandlers}
       >
         {children}
@@ -147,6 +171,9 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderRadius: 14,
   },
+  foreground: {
+    borderRadius: 14,
+  },
   actionsBg: {
     position: 'absolute',
     top: 0,
@@ -156,9 +183,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'stretch',
+    borderRadius: 14,
+    overflow: 'hidden',
   },
   bgLeft: {
-    width: 100,
+    width: 104,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 8,
@@ -168,7 +197,7 @@ const styles = StyleSheet.create({
     alignItems: 'stretch',
   },
   bgRightBtn: {
-    width: 66,
+    width: 68,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 4,

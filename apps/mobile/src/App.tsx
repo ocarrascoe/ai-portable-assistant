@@ -949,23 +949,30 @@ const AipaMainScreen: React.FC = () => {
         onStartVoice={async () => {
           await voice.startRecording();
         }}
-        onStopVoice={async (reviewMode) => {
+        onStopVoice={async (reviewMode, attachmentNotes = [], onSent) => {
           if (!selectedSession || !client) return;
           const transcribed = await voice.stopAndTranscribe(client, 'es');
-          if (!transcribed) return;
+          if (!transcribed && attachmentNotes.length === 0) return;
           if (reviewMode) {
-            setTranscriptDraft((prev) => (prev.trim() ? `${prev.trim()} ${transcribed}` : transcribed));
+            if (transcribed) {
+              setTranscriptDraft((prev) => (prev.trim() ? `${prev.trim()} ${transcribed}` : transcribed));
+            }
             return;
           }
+          const combinedText = [
+            ...attachmentNotes,
+            ...(transcribed ? [transcribed] : []),
+          ].join('\n');
           const clipId = `voice-${Date.now()}`;
           const activeModel = sessionModels[selectedSession.id] || selectedSession.model || undefined;
           try {
             await withBusyAction(async () => {
-              await client.sendMessage(selectedSession.id, transcribed, activeModel);
+              await client.sendMessage(selectedSession.id, combinedText, activeModel);
+              onSent?.();
               const nextHist = await recordVoiceClipHistory({
                 id: clipId,
                 conversationId: selectedSession.id,
-                text: transcribed,
+                text: combinedText,
                 status: 'sent',
                 createdAt: new Date().toISOString(),
               });
@@ -976,7 +983,7 @@ const AipaMainScreen: React.FC = () => {
             const nextHist = await recordVoiceClipHistory({
               id: clipId,
               conversationId: selectedSession.id,
-              text: transcribed,
+              text: combinedText,
               status: 'failed',
               error: err instanceof Error ? err.message : 'Error de envio',
               createdAt: new Date().toISOString(),
