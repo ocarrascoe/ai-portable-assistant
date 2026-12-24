@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import {
   createProfileStore,
   parseAipaPairingUri,
+  type CandidateProfileInput,
   type SavedProfile,
 } from '../src/store/useProfileStore';
 import {
@@ -10,6 +12,8 @@ import {
   type CapabilitiesResponse,
 } from '../src/api/aipaClient';
 import { buildRoutineWatchSyncPayload } from '../src/watch/watchSyncPayload';
+
+vi.mock('expo-crypto', () => ({ randomUUID }));
 
 describe('parseAipaPairingUri', () => {
   it('parses a valid enterprise_safe pairing URI and normalizes agent alias', () => {
@@ -130,6 +134,106 @@ describe('resolveVisibleTabs', () => {
 });
 
 describe('useProfileStore connection resilience', () => {
+  it('uses a distinct generated identity for pairing and saved profile', async () => {
+    const store = createProfileStore();
+    const verifier = vi.fn(async (_candidate: CandidateProfileInput) => ({
+      profile: 'personal' as const, agent_provider: 'antigravity' as const, tracker_provider: 'none' as const,
+    }));
+    const candidate = {
+      label: 'The same long label that previously caused collisions',
+      brokerUrl: 'https://one.example', token: 'one', profile: 'personal' as const,
+      agentProvider: 'antigravity' as const, trackerProvider: 'none' as const,
+    };
+    const one = await store.getState().verifyAndSaveCandidate(candidate, verifier);
+    const two = await store.getState().verifyAndSaveCandidate({
+      ...candidate, brokerUrl: 'https://two.example', token: 'two',
+    }, verifier);
+    expect(one.ok && two.ok).toBe(true);
+    if (!one.ok || !two.ok) return;
+    expect(one.profile.id).not.toBe(two.profile.id);
+    expect(verifier.mock.calls[0][0].id).toBe(one.profile.id);
+    expect(verifier.mock.calls[1][0].id).toBe(two.profile.id);
+  });
+
+  it('rejects duplicate endpoints or credentials before pairing and prevents identity reuse', async () => {
+    const store = createProfileStore();
+    const existing: SavedProfile = {
+      id: 'existing', label: 'Existing', brokerUrl: 'https://work.example', token: 'secret',
+      profile: 'enterprise_safe', agentProvider: 'copilot', trackerProvider: 'none',
+      pairedAt: '2026-12-07T00:00:00Z',
+    };
+    store.getState().saveVerifiedProfile(existing);
+    const verifier = vi.fn();
+    for (const candidate of [
+      { ...existing, id: 'different', brokerUrl: 'https://WORK.example/', token: 'other' },
+      { ...existing, id: 'different', brokerUrl: 'https://other.example', token: 'secret' },
+      { ...existing, profile: 'personal' as const },
+    ]) {
+      expect((await store.getState().verifyAndSaveCandidate(candidate, verifier)).ok).toBe(false);
+    }
+    expect(verifier).not.toHaveBeenCalled();
+    expect(() => store.getState().saveVerifiedProfile({ ...existing, token: 'changed' })).toThrow();
+    expect(store.getState().profiles).toEqual([existing]);
+  });
+
+  it('does not activate a pairing that completes after a profile change', async () => {
+    const store = createProfileStore();
+    let finish!: (value: Pick<CapabilitiesResponse, 'profile' | 'agent_provider' | 'tracker_provider'>) => void;
+    const pending = store.getState().verifyAndSaveCandidate({
+      id: 'new', label: 'New', brokerUrl: 'https://new.example', token: 'new-token',
+      profile: 'personal', agentProvider: 'antigravity', trackerProvider: 'none',
+    }, () => new Promise((resolve) => { finish = resolve; }));
+    store.getState().saveVerifiedProfile({
+      id: 'current', label: 'Current', brokerUrl: 'https://current.example', token: 'current-token',
+      profile: 'personal', agentProvider: 'antigravity', trackerProvider: 'none',
+      pairedAt: '2026-12-07T00:00:00Z',
+    });
+    finish({ profile: 'personal', agent_provider: 'antigravity', tracker_provider: 'none' });
+    expect((await pending).ok).toBe(false);
+    expect(store.getState().activeProfileId).toBe('current');
+    expect(store.getState().profiles).toHaveLength(1);
+  });
+
+  it('invalidates in-flight work even when switching back to the original profile', () => {
+    const store = createProfileStore();
+    const work: SavedProfile = {
+      id: 'work', label: 'Work', brokerUrl: 'https://work.example', token: 'work-token',
+      profile: 'enterprise_safe', agentProvider: 'copilot', trackerProvider: 'none',
+      pairedAt: '2026-12-07T00:00:00Z',
+    };
+    const personal: SavedProfile = {
+      ...work, id: 'personal', label: 'Personal', brokerUrl: 'https://personal.example',
+      token: 'personal-token', profile: 'personal', agentProvider: 'antigravity',
+    };
+    store.getState().saveVerifiedProfile(work);
+    store.getState().togglePinSession('same-session');
+    const oldEpoch = store.getState().profileEpoch;
+    store.getState().saveVerifiedProfile(personal);
+    expect(store.getState().pinnedSessionIds).toEqual([]);
+    store.getState().setActiveProfile(work.id);
+    expect(store.getState().activeProfileId).toBe(work.id);
+    expect(store.getState().pinnedSessionIds).toEqual(['same-session']);
+    expect(store.getState().profileEpoch).not.toBe(oldEpoch);
+  });
+
+  it('does not replace a newly selected profile with a late hydration result', async () => {
+    let finishLoad!: (value: { profiles: SavedProfile[]; activeProfileId: string; themeId: 'bosque' }) => void;
+    const store = createProfileStore({
+      load: () => new Promise((resolve) => { finishLoad = resolve; }),
+      save: async () => {},
+    });
+    const loading = store.getState().hydrate();
+    store.getState().saveVerifiedProfile({
+      id: 'current', label: 'Current', brokerUrl: 'https://current.example', token: 'token',
+      profile: 'personal', agentProvider: 'antigravity', trackerProvider: 'none',
+      pairedAt: '2026-12-07T00:00:00Z',
+    });
+    finishLoad({ profiles: [], activeProfileId: 'stale', themeId: 'bosque' });
+    await loading;
+    expect(store.getState().activeProfileId).toBe('current');
+    expect(store.getState().hydrated).toBe(true);
+  });
+
   it('keeps previously valid saved profile intact when a new onboarding test fails', async () => {
     const store = createProfileStore();
     const validProfile: SavedProfile = {
@@ -409,6 +513,7 @@ describe('routine Watch sync payload preservation', () => {
 
     const { WatchBridge } = await import('../modules/watch-bridge');
     const ok = WatchBridge.syncContext({
+      profileId: 'work-1',
       brokerUrl: 'https://work.local:8765',
       aipaToken: 'tok-123',
       activeSessionId: 'sess-1',
@@ -421,6 +526,7 @@ describe('routine Watch sync payload preservation', () => {
 
     expect(ok).toBe(true);
     expect(syncContextSpy).toHaveBeenCalledWith(
+      'work-1',
       'https://work.local:8765',
       'tok-123',
       'sess-1',

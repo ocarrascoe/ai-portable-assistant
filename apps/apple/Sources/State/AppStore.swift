@@ -2,6 +2,22 @@ import AipaCore
 import Foundation
 import Observation
 
+private enum ProfileSeparationError: LocalizedError {
+    case invalidURL
+    case unavailableCredential
+    case duplicateConnection
+    case changedIdentity
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidURL: "No se pudo comparar la URL del broker."
+        case .unavailableCredential: "No se pudo verificar una credencial guardada en el llavero."
+        case .duplicateConnection: "Cada perfil necesita una URL de broker y credenciales independientes."
+        case .changedIdentity: "Esta conexion ha cambiado. Crea un perfil nuevo en vez de reutilizar su historial."
+        }
+    }
+}
+
 @Observable
 @MainActor
 public final class AppStore {
@@ -49,6 +65,7 @@ public final class AppStore {
     @ObservationIgnored private var previousStatuses: [String: String] = [:]
     @ObservationIgnored private var cachedClient: (profileId: String, url: String, token: String, client: AipaBrokerClient)?
     @ObservationIgnored private var watchBridge = PhoneWatchSessionBridge.shared
+    public private(set) var profileEpoch = UUID()
 
     private static let profilesKey = "aipa_native_profiles_v1"
     private static let activeProfileKey = "aipa_native_active_profile_v1"
@@ -65,7 +82,7 @@ public final class AppStore {
     public var palette: AipaPalette { AipaPalette.resolve(themeId) }
 
     public var activeProfile: SavedProfile? {
-        profiles.first(where: { $0.id == activeProfileId }) ?? profiles.first
+        profiles.first(where: { $0.id == activeProfileId })
     }
 
     public var assistantName: String {
@@ -141,11 +158,7 @@ public final class AppStore {
         }
         ttsEnabled = defaults.bool(forKey: Self.ttsKey)
         reviewVoiceBeforeSend = defaults.bool(forKey: Self.reviewVoiceKey)
-        if let data = defaults.data(forKey: Self.quickPromptsKey),
-           let decoded = try? JSONDecoder().decode([QuickPromptChip].self, from: data),
-           !decoded.isEmpty {
-            quickPrompts = decoded
-        }
+        loadProfileQuickPrompts()
         if activeProfile == nil {
             showOnboarding = true
         }
@@ -202,6 +215,12 @@ public final class AppStore {
             return
         }
         if raw.hasPrefix("aipa://session/") {
+            let linkProfile = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "profileId" })?.value
+            guard let activeProfileId, linkProfile == activeProfileId else {
+                showNotice("El enlace no identifica el perfil activo. Abre el chat manualmente.")
+                return
+            }
             let sid = raw.dropFirst("aipa://session/".count)
                 .split(whereSeparator: { $0 == "?" || $0 == "#" })
                 .first
@@ -211,7 +230,11 @@ public final class AppStore {
                 selectedSessionId = sid
                 openTranscriptSessionId = sid
                 selectedTab = .sessions
-                Task { await loadTranscript(sessionId: sid) }
+                let epoch = profileEpoch
+                Task {
+                    guard profileEpoch == epoch else { return }
+                    await loadTranscript(sessionId: sid)
+                }
             }
         }
     }
@@ -219,8 +242,9 @@ public final class AppStore {
     /// Fetches core broker state in parallel via `async let` and assigns only changed values.
     public func refreshAll() async {
         guard let client = activeClient else { return }
+        let epoch = profileEpoch
         isRefreshing = true
-        defer { isRefreshing = false }
+        defer { if profileEpoch == epoch { isRefreshing = false } }
 
         do {
             async let capsReq = client.capabilities()
@@ -229,6 +253,7 @@ public final class AppStore {
             async let wsReq = try? client.listWorkspaces()
 
             let (caps, fetchedSessions, notifResp, fetchedWorkspaces) = try await (capsReq, sessionsReq, notifReq, wsReq)
+            guard profileEpoch == epoch else { return }
 
             if capabilities != caps { capabilities = caps }
             if let notifResp {
@@ -243,7 +268,8 @@ public final class AppStore {
                 workspaces = fetchedWorkspaces
             }
 
-            await detectCompletions(client: client, sessions: fetchedSessions)
+            await detectCompletions(client: client, sessions: fetchedSessions, epoch: epoch)
+            guard profileEpoch == epoch else { return }
 
             if sessions != fetchedSessions {
                 sessions = fetchedSessions
@@ -253,9 +279,11 @@ public final class AppStore {
             if let openId = openTranscriptSessionId {
                 await loadTranscript(sessionId: openId, preserveError: true)
             }
+            guard profileEpoch == epoch else { return }
 
             if caps.features.trackers {
                 if let trackerResp = try? await client.listTrackerItems() {
+                    guard profileEpoch == epoch else { return }
                     if trackerProvider != trackerResp.provider { trackerProvider = trackerResp.provider }
                     if trackerItems != trackerResp.items { trackerItems = trackerResp.items }
                 }
@@ -266,12 +294,13 @@ public final class AppStore {
 
             syncWatchContext()
         } catch {
-            errorBanner = error.localizedDescription
+            if profileEpoch == epoch { errorBanner = error.localizedDescription }
         }
     }
 
-    private func detectCompletions(client: AipaBrokerClient, sessions fetched: [AgentSession]) async {
+    private func detectCompletions(client: AipaBrokerClient, sessions fetched: [AgentSession], epoch: UUID) async {
         for session in fetched {
+            guard profileEpoch == epoch else { return }
             let prev = previousStatuses[session.id]
             if prev == "running" && session.status.lowercased() == "idle" {
                 var summary = "Tarea finalizada"
@@ -279,6 +308,7 @@ public final class AppStore {
                    let lastBot = tr.messages.last(where: { !$0.isUser && !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
                     summary = MarkdownSpeech.summarizeForSpeech(lastBot.content, maxChars: 180)
                 }
+                guard profileEpoch == epoch else { return }
                 if openTranscriptSessionId != session.id {
                     completionBanner = "\(session.title): \(summary)"
                     showNotice("Completado: \(session.title)")
@@ -294,22 +324,26 @@ public final class AppStore {
 
     public func loadTranscript(sessionId: String, limit: Int = 25, preserveError: Bool = false) async {
         guard let client = activeClient else { return }
+        let epoch = profileEpoch
         do {
             let res = try await client.getTranscript(sessionId: sessionId, limit: limit, offset: 0)
+            guard profileEpoch == epoch else { return }
             if transcript != res.messages { transcript = res.messages }
             if transcriptTotalCount != res.totalCount { transcriptTotalCount = res.totalCount }
             if transcriptHasMore != res.hasMore { transcriptHasMore = res.hasMore }
             if transcriptLiveRunning != res.isLiveRunning { transcriptLiveRunning = res.isLiveRunning }
             if transcriptCurrentAction != res.currentAction { transcriptCurrentAction = res.currentAction }
         } catch {
-            if !preserveError { errorBanner = error.localizedDescription }
+            if profileEpoch == epoch && !preserveError { errorBanner = error.localizedDescription }
         }
     }
 
     public func loadOlderTranscript(sessionId: String) async {
         guard let client = activeClient else { return }
+        let epoch = profileEpoch
         do {
             let res = try await client.getTranscript(sessionId: sessionId, limit: 25, offset: transcript.count)
+            guard profileEpoch == epoch else { return }
             let existing = Set(transcript.map(\.id))
             let older = res.messages.filter { !existing.contains($0.id) }
             if !older.isEmpty {
@@ -318,33 +352,38 @@ public final class AppStore {
                 transcriptTotalCount = res.totalCount
             }
         } catch {
-            errorBanner = error.localizedDescription
+            if profileEpoch == epoch { errorBanner = error.localizedDescription }
         }
     }
 
     public func sendMessage(to sessionId: String, text: String, model: String? = nil) async {
         guard let client = activeClient else { return }
+        let epoch = profileEpoch
         isBusy = true
-        defer { isBusy = false }
+        defer { if profileEpoch == epoch { isBusy = false } }
         do {
             try await client.sendMessage(sessionId: sessionId, message: text, model: model)
+            guard profileEpoch == epoch else { return }
             hapticTrigger += 1
             await loadTranscript(sessionId: sessionId)
+            guard profileEpoch == epoch else { return }
             await refreshAll()
         } catch {
-            errorBanner = error.localizedDescription
+            if profileEpoch == epoch { errorBanner = error.localizedDescription }
         }
     }
 
     public func stopSession(_ sessionId: String) async {
         guard let client = activeClient else { return }
+        let epoch = profileEpoch
         isBusy = true
-        defer { isBusy = false }
+        defer { if profileEpoch == epoch { isBusy = false } }
         do {
             try await client.stopSession(sessionId: sessionId)
+            guard profileEpoch == epoch else { return }
             await refreshAll()
         } catch {
-            errorBanner = error.localizedDescription
+            if profileEpoch == epoch { errorBanner = error.localizedDescription }
         }
     }
 
@@ -355,8 +394,9 @@ public final class AppStore {
         denyReason: String? = nil
     ) async {
         guard let client = activeClient, let profile = activeProfile else { return }
+        let epoch = profileEpoch
         isBusy = true
-        defer { isBusy = false }
+        defer { if profileEpoch == epoch { isBusy = false } }
         do {
             let proof: ApprovalProof?
             if approved && (capabilities?.features.approvalSigningRequired == true || interaction.challengeNonce != nil) {
@@ -370,6 +410,7 @@ public final class AppStore {
             } else {
                 proof = nil
             }
+            guard profileEpoch == epoch else { return }
             try await client.respondInteraction(
                 sessionId: sessionId,
                 interactionId: interaction.id,
@@ -377,39 +418,50 @@ public final class AppStore {
                 denyReason: denyReason,
                 proof: proof
             )
+            guard profileEpoch == epoch else { return }
             hapticTrigger += 1
             showNotice(approved ? "Accion aprobada" : "Accion rechazada")
             await refreshAll()
         } catch {
-            errorBanner = error.localizedDescription
+            if profileEpoch == epoch { errorBanner = error.localizedDescription }
         }
     }
 
-    public func dispatchTrackerItem(_ itemId: String, sessionId: String? = nil) async {
+    public func dispatchTrackerItem(
+        _ itemId: String,
+        sessionId: String? = nil,
+        action: TrackerDispatchAction? = nil
+    ) async {
         guard let client = activeClient else { return }
+        let epoch = profileEpoch
         isBusy = true
-        defer { isBusy = false }
+        defer { if profileEpoch == epoch { isBusy = false } }
         do {
-            try await client.dispatchTrackerItem(itemId: itemId, sessionId: sessionId ?? selectedSession?.id)
+            try await client.dispatchTrackerItem(
+                itemId: itemId, sessionId: sessionId ?? selectedSession?.id, action: action
+            )
+            guard profileEpoch == epoch else { return }
             hapticTrigger += 1
             showNotice("Tarea \(itemId) despachada")
             await refreshAll()
         } catch {
-            errorBanner = error.localizedDescription
+            if profileEpoch == epoch { errorBanner = error.localizedDescription }
         }
     }
 
     public func transitionTrackerItem(_ itemId: String, status: String) async {
         guard let client = activeClient else { return }
+        let epoch = profileEpoch
         isBusy = true
-        defer { isBusy = false }
+        defer { if profileEpoch == epoch { isBusy = false } }
         do {
             _ = try await client.transitionTrackerItem(itemId: itemId, status: status)
+            guard profileEpoch == epoch else { return }
             hapticTrigger += 1
             showNotice("Tarea \(itemId) -> \(status)")
             await refreshAll()
         } catch {
-            errorBanner = error.localizedDescription
+            if profileEpoch == epoch { errorBanner = error.localizedDescription }
         }
     }
 
@@ -418,6 +470,8 @@ public final class AppStore {
         token: String,
         pairingCode: String?
     ) async throws -> OnboardingPairResponse {
+        let epoch = profileEpoch
+        try validateProfileSeparation(profile, token: token)
         let client = try AipaBrokerClient(
             rawBaseURL: profile.brokerUrl,
             token: token,
@@ -432,6 +486,8 @@ public final class AppStore {
                 pairingCode: pairingCode
             )
         )
+        guard profileEpoch == epoch else { throw CancellationError() }
+        try validateProfileSeparation(profile, token: token)
         try keychain.saveToken(token, for: profile.id)
 
         if let idx = profiles.firstIndex(where: { $0.id == profile.id }) {
@@ -443,8 +499,41 @@ public final class AppStore {
         cachedClient = nil
         persistProfiles()
         clearSessionState()
+        syncWatchContext()
         startLiveSync()
         return pairResp
+    }
+
+    private func validateProfileSeparation(_ candidate: SavedProfile, token: String) throws {
+        func normalizedURL(_ raw: String) throws -> String {
+            guard var components = URLComponents(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
+                  let scheme = components.scheme?.lowercased(),
+                  let host = components.host?.lowercased() else {
+                throw ProfileSeparationError.invalidURL
+            }
+            components.scheme = scheme
+            components.host = host
+            if (scheme == "https" && components.port == 443) || (scheme == "http" && components.port == 80) {
+                components.port = nil
+            }
+            guard let url = components.url else { throw ProfileSeparationError.invalidURL }
+            return url.absoluteString.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
+        }
+        let candidateURL = try normalizedURL(candidate.brokerUrl)
+        for existing in profiles {
+            guard let existingToken = keychain.loadToken(for: existing.id) else {
+                throw ProfileSeparationError.unavailableCredential
+            }
+            let sameURL = try normalizedURL(existing.brokerUrl) == candidateURL
+            let sameToken = existingToken == token
+            if existing.id == candidate.id {
+                guard sameURL, sameToken, existing.profile == candidate.profile else {
+                    throw ProfileSeparationError.changedIdentity
+                }
+            } else if sameURL || sameToken {
+                throw ProfileSeparationError.duplicateConnection
+            }
+        }
     }
 
     public func selectProfile(_ profileId: String) {
@@ -453,6 +542,7 @@ public final class AppStore {
         defaults.set(profileId, forKey: Self.activeProfileKey)
         cachedClient = nil
         clearSessionState()
+        syncWatchContext()
         startLiveSync()
     }
 
@@ -463,6 +553,7 @@ public final class AppStore {
             activeProfileId = profiles.first?.id
             cachedClient = nil
             clearSessionState()
+            syncWatchContext()
         }
         persistProfiles()
         if activeProfile == nil {
@@ -497,16 +588,42 @@ public final class AppStore {
     }
 
     public func saveQuickPrompts(_ next: [QuickPromptChip]) {
+        guard let profile = activeProfile else { return }
         quickPrompts = next
         if let data = try? JSONEncoder().encode(next) {
-            defaults.set(data, forKey: Self.quickPromptsKey)
+            defaults.set(data, forKey: "\(Self.quickPromptsKey).\(profile.id)")
         }
     }
 
+    private func loadProfileQuickPrompts() {
+        guard let profile = activeProfile,
+              let data = defaults.data(forKey: "\(Self.quickPromptsKey).\(profile.id)"),
+              let decoded = try? JSONDecoder().decode([QuickPromptChip].self, from: data),
+              !decoded.isEmpty else {
+            quickPrompts = QuickPromptChip.defaults
+            return
+        }
+        quickPrompts = decoded
+    }
+
     public func syncWatchContext() {
-        guard let profile = activeProfile else { return }
+        guard let profile = activeProfile else {
+            watchBridge.syncContext([
+                "profileId": "",
+                "brokerUrl": "",
+                "aipaToken": "",
+                "activeSessionId": "",
+                "activeSessionTitle": "AIPA",
+                "profile": "enterprise_safe",
+                "agentProvider": "copilot",
+                "trackerProvider": "none",
+                "themeId": themeId.rawValue,
+            ])
+            return
+        }
         let token = keychain.loadToken(for: profile.id) ?? ""
         watchBridge.syncContext([
+            "profileId": profile.id,
             "brokerUrl": profile.brokerUrl,
             "aipaToken": token,
             "activeSessionId": anchorSession?.id ?? "",
@@ -530,16 +647,30 @@ public final class AppStore {
     }
 
     private func clearSessionState() {
+        profileEpoch = UUID()
+        SpeechSynthesizer.shared.stop()
         previousStatuses.removeAll()
         capabilities = nil
         sessions = []
         workspaces = []
         trackerProvider = "none"
         trackerItems = []
+        unreadNotificationsCount = 0
+        notificationHistory = []
+        notificationStatus = nil
         selectedSessionId = nil
         openTranscriptSessionId = nil
         transcript = []
+        transcriptTotalCount = 0
+        transcriptHasMore = false
+        transcriptLiveRunning = false
+        transcriptCurrentAction = nil
+        isRefreshing = false
+        isBusy = false
         errorBanner = nil
+        statusNotice = nil
+        completionBanner = nil
+        loadProfileQuickPrompts()
     }
 
     private func persistProfiles() {

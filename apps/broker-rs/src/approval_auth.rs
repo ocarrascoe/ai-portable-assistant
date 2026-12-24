@@ -428,6 +428,21 @@ pub fn revoke_device_on_disk(state_dir: &Path, device_id: &str) -> Result<bool, 
     Ok(removed)
 }
 
+pub fn lock_broker_state(state_dir: &Path) -> Result<std::fs::File, std::io::Error> {
+    fs::create_dir_all(state_dir)?;
+    let path = state_dir.join("broker.lock");
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path)?;
+    #[cfg(unix)]
+    file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    file.try_lock().map_err(std::io::Error::other)?;
+    Ok(file)
+}
+
 fn load_consumed_pairing_state(path: &Path) -> ConsumedPairingState {
     let Ok(raw) = fs::read_to_string(path) else {
         return ConsumedPairingState::default();
@@ -498,6 +513,15 @@ mod tests {
     use super::*;
     use ring::signature::{Ed25519KeyPair, KeyPair as _};
     use tempfile::TempDir;
+
+    #[test]
+    fn broker_state_lock_prevents_concurrent_access() {
+        let dir = TempDir::new().expect("tempdir");
+        let lock = lock_broker_state(dir.path()).expect("first lock");
+        assert!(lock_broker_state(dir.path()).is_err());
+        drop(lock);
+        assert!(lock_broker_state(dir.path()).is_ok());
+    }
 
     #[tokio::test]
     async fn revoke_device_removes_persisted_key() {

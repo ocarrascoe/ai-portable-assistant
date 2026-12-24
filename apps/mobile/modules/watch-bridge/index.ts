@@ -8,6 +8,7 @@ export interface WatchBridgeStatus {
 }
 
 export interface WatchSyncPayload {
+  profileId: string;
   brokerUrl: string;
   aipaToken: string;
   activeSessionId: string;
@@ -23,6 +24,7 @@ interface WatchBridgeNativeModule {
   isSupported(): boolean;
   getStatus(): WatchBridgeStatus;
   syncContext(
+    profileId: string,
     brokerUrl: string,
     aipaToken: string,
     activeSessionId: string,
@@ -70,6 +72,7 @@ export const WatchBridge = {
     try {
       return (
         NativeWatchBridge?.syncContext(
+          payload.profileId,
           payload.brokerUrl,
           payload.aipaToken,
           payload.activeSessionId,

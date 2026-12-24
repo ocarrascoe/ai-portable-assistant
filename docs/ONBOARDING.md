@@ -69,6 +69,7 @@ Under `enterprise_safe`, external pushes use redacted **Blind Push** payloads (s
 | `--profile` | `enterprise_safe` (default), `personal` | `enterprise_safe` locks workspaces, blocks Notion/consumer plugins, enforces TLS/loopback, and redacts push alerts. |
 | `--agent` | Any supported agent or comma-separated list | `copilot` routes through `vscode-aipa-bridge` on `127.0.0.1:8766`. The first agent is the default; the app lets you pick one per new chat. Agent roles are user-configured, not hard-coded. |
 | `--agent-workspace` | `<agent>=<path>` (repeatable) | Limits the agent's sessions to these directories inside `--workspace`. Required for every agent in any multi-agent setup; roots assigned to different agents must not overlap. |
+| `--copilot-bridge-port` | `1024`–`65535` | Sets this broker's local Copilot bridge endpoint; defaults to `8766`. It must differ from the broker port. This does not start or configure a separate bridge. |
 | `--tracker` | `none` (default), `local_markdown`, `jira`, `notion` | `notion` is rejected under `enterprise_safe`. |
 | `--network-mode` | `loopback` (default), `tailscale`, `lan_tls` | `tailscale` + `--public-host <node>.<tailnet>.ts.net` generates an `https://` MagicDNS URI while binding `127.0.0.1:8765` safely. |
 | `--ntfy-auto` | *(flag)* | Generates a random unguessable `aipa-<uuid>` topic automatically. |
@@ -78,6 +79,88 @@ For interactive multi-agent setup, provide each agent's paths when prompted. For
 `enterprise_safe` rejects the current Claude/Codex/custom CLI adapters until they enforce OS confinement and approval-gated actions. AIPA's per-agent routing controls do not isolate OS processes or prevent manually pasted data from crossing chats. Strong separation requires OS-managed isolation and any required company approval.
 
 These are AIPA access controls, not OS-level isolation or protection against manually pasted data. Company-managed devices, accounts, providers, and data flows require IT approval.
+
+New setup bundles place broker-owned state in `.aipa-state` under the selected
+output directory. Setup refuses to overwrite an existing `aipa.toml` or `.env`, or reuse a
+nonempty `.aipa-state`; use a new output directory. It does not migrate
+old state. Existing configurations without `state_dir` retain their previous
+locations. Separate state directories alone do **not** isolate profiles: clients,
+provider histories and shared services still need additional work. Do not mix
+corporate and personal data using the current profile switching feature.
+
+When adding another profile, plan a separate broker output/state directory,
+listening port, API credential, approval identity, tracker account, workspace
+and provider account. Copilot also needs an independent bridge endpoint and
+secret. The setup scripts currently reuse global service and VS Code bridge
+configuration, and do not verify all of these resources are independent.
+The clients reject obvious repeated broker URLs or API tokens, but cannot detect
+aliases or shared underlying resources. Existing profiles are not migrated or
+automatically checked. A changed connection or classification needs a new profile.
+
+For an additional setup bundle, choose a new `--output-dir`, `--bind-addr` and
+`--copilot-bridge-port`. For example, a second broker can use
+`--bind-addr 127.0.0.1:18765 --copilot-bridge-port 18766`. Its Copilot bridge
+must separately be configured to listen on port `18766` using that bundle's
+bridge secret and permitted workspaces. The current `--install-bridge` and
+`--install-service` helpers write global settings and do not configure multiple
+profiles: do not run them to set up a second profile.
+
+For local testing, start each bundle in a separate terminal with its absolute
+directory:
+
+```bash
+./scripts/broker_runner.sh --profile-dir /absolute/path/to/first
+./scripts/broker_runner.sh --profile-dir /absolute/path/to/second
+```
+
+The runner starts with a minimal environment, then loads that bundle's `.env`;
+required proxy and integration settings must be included in the bundle. It still
+uses the same OS user and home directory and does not isolate providers, accounts
+or files. The `.env` file is executed as shell configuration: use only a trusted
+bundle and protect it from changes by other users. `AIPA_BROKER_BIN`, if set when
+invoking the runner, chooses the executable for either profile. This command does
+not install or manage background services.
+
+Different local ports do not automatically create different mobile-accessible
+URLs. In particular, the default Tailscale Serve pairing URL uses port 443 for
+both bundles. Do not reuse that URL for two profiles: configure distinct,
+authorized HTTPS endpoints separately before pairing. The setup wizard does not
+configure or validate those endpoints.
+
+The VS Code extension supports multiple loopback endpoints through the
+**user/application** setting `aipaBridge.profiles` (workspace settings are
+ignored). Each entry needs a unique `id`, `port` and non-overlapping existing
+absolute `allowedWorkspaces`; each port must match its broker's
+`--copilot-bridge-port`. Use **AIPA Bridge: Set Secret (Keychain)** to select
+each profile and enter the `AIPA_COPILOT_BRIDGE_SECRET` from its own bundle;
+never put these secrets in settings. All configured profiles must have
+distinct secrets before any endpoint starts. Changing a profile's port or
+workspaces requires setting its secret again. In this mode remote commands are
+disabled and local confirmation is required for proposed actions. An explicit
+empty profile list stops the endpoints rather than falling back to the legacy
+bridge; remove the setting only if intentionally returning to that bridge.
+
+For example, on macOS in VS Code user settings, replacing the paths with real directories:
+
+```json
+"aipaBridge.profiles": [
+  { "id": "first", "port": 8766, "allowedWorkspaces": ["/path/to/first"] },
+  { "id": "second", "port": 18766, "allowedWorkspaces": ["/path/to/second"] }
+]
+```
+
+These endpoints share one VS Code process and Copilot account. They do not
+isolate accounts or provider-side context, and the extension cannot verify
+whether the configured account may handle a given classification. The port
+option alone does not establish isolation, confirm account separation or verify
+that ports are available. Running multiple brokers for mobile access and
+validating account boundaries still require additional setup and device testing.
+
+Notifications from another broker may still appear on the device. Tapping a
+mobile notification or session link without the active profile identifier does
+not open a conversation automatically; select it manually. A disconnected Watch
+cannot be cleared immediately, and after reinstalling the phone app the Watch may
+need to be reset and paired again.
 
 ### Network Mode Behavior Under `enterprise_safe`
 

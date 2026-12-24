@@ -154,21 +154,25 @@ struct SessionsListView: View {
 
     private func togglePin(_ session: AgentSession) async {
         guard let client = store.activeClient else { return }
+        let epoch = store.profileEpoch
         do {
             try await client.patchAnnotations(sessionId: session.id, pinned: !session.pinned)
+            guard store.profileEpoch == epoch else { return }
             await store.refreshAll()
         } catch {
-            store.errorBanner = error.localizedDescription
+            if store.profileEpoch == epoch { store.errorBanner = error.localizedDescription }
         }
     }
 
     private func toggleArchive(_ session: AgentSession) async {
         guard let client = store.activeClient else { return }
+        let epoch = store.profileEpoch
         do {
             try await client.patchAnnotations(sessionId: session.id, archived: !session.archived)
+            guard store.profileEpoch == epoch else { return }
             await store.refreshAll()
         } catch {
-            store.errorBanner = error.localizedDescription
+            if store.profileEpoch == epoch { store.errorBanner = error.localizedDescription }
         }
     }
 }
@@ -230,6 +234,7 @@ private struct CreateSessionSheet: View {
 
     private func create() async {
         guard let client = store.activeClient else { return }
+        let epoch = store.profileEpoch
         isCreating = true
         defer { isCreating = false }
         do {
@@ -238,11 +243,13 @@ private struct CreateSessionSheet: View {
                 title: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : title,
                 initialPrompt: prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : prompt
             )
+            guard store.profileEpoch == epoch else { return }
             await store.refreshAll()
+            guard store.profileEpoch == epoch else { return }
             dismiss()
             onCreated(created)
         } catch {
-            store.errorBanner = error.localizedDescription
+            if store.profileEpoch == epoch { store.errorBanner = error.localizedDescription }
         }
     }
 }

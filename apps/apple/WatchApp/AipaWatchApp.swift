@@ -7,6 +7,7 @@ struct AipaWatchApp: App {
     var body: some Scene {
         WindowGroup {
             WatchContentView()
+                .id(sessionManager.connectionEpoch)
                 .environmentObject(sessionManager)
         }
     }

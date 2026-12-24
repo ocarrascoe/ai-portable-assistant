@@ -90,6 +90,9 @@ pub struct BrokerConfig {
     pub ffmpeg_bin: PathBuf,
     pub audio_ffmpeg_timeout_ms: u64,
     pub audio_whisper_timeout_ms: u64,
+    /// Optional dedicated directory for broker-owned profile state.
+    #[serde(default)]
+    pub state_dir: Option<PathBuf>,
     pub audit_log_path: PathBuf,
     pub tls_cert_path: Option<PathBuf>,
     pub tls_key_path: Option<PathBuf>,
@@ -134,6 +137,7 @@ impl Default for BrokerConfig {
             ffmpeg_bin: PathBuf::from("ffmpeg"),
             audio_ffmpeg_timeout_ms: 30_000,
             audio_whisper_timeout_ms: 60_000,
+            state_dir: None,
             audit_log_path: PathBuf::from("audit.jsonl"),
             tls_cert_path: None,
             tls_key_path: None,
@@ -161,6 +165,42 @@ pub enum ConfigError {
 }
 
 impl BrokerConfig {
+    #[must_use]
+    pub fn broker_state_dir(&self) -> &Path {
+        self.state_dir.as_deref().unwrap_or_else(|| {
+            self.audit_log_path
+                .parent()
+                .filter(|path| !path.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."))
+        })
+    }
+
+    #[must_use]
+    pub fn models_file_path(&self) -> PathBuf {
+        self.state_dir
+            .as_ref()
+            .map_or_else(crate::session_extras::default_models_file_path, |dir| {
+                dir.join("conversation_models.json")
+            })
+    }
+
+    #[must_use]
+    pub fn annotations_file_path(&self) -> PathBuf {
+        self.state_dir.as_ref().map_or_else(
+            crate::session_extras::default_annotations_file_path,
+            |dir| dir.join("session_annotations.json"),
+        )
+    }
+
+    #[must_use]
+    pub fn attachments_dir(&self) -> PathBuf {
+        self.state_dir
+            .as_ref()
+            .map_or_else(crate::session_extras::default_attachments_dir, |dir| {
+                dir.join("attachments")
+            })
+    }
+
     /// Load configuration from a TOML file.
     pub fn from_toml_file(path: &Path) -> Result<Self, ConfigError> {
         let raw = fs::read_to_string(path)?;
@@ -285,6 +325,7 @@ impl BrokerConfig {
         apply_path_lookup(&get_var, "AIPA_WHISPER_BIN", &mut self.whisper_bin);
         apply_path_lookup(&get_var, "AIPA_WHISPER_MODEL", &mut self.whisper_model);
         apply_path_lookup(&get_var, "AIPA_FFMPEG_BIN", &mut self.ffmpeg_bin);
+        apply_opt_path_lookup(&get_var, "AIPA_STATE_DIR", &mut self.state_dir);
         apply_path_lookup(&get_var, "AIPA_AUDIT_LOG_PATH", &mut self.audit_log_path);
         apply_opt_path_lookup(&get_var, "AIPA_TLS_CERT_PATH", &mut self.tls_cert_path);
         apply_opt_path_lookup(&get_var, "AIPA_TLS_KEY_PATH", &mut self.tls_key_path);
@@ -405,6 +446,41 @@ impl BrokerConfig {
     /// Fail closed on unknown agent names so a typo never silently disables a restriction, and
     /// on per-agent roots outside `allowed_workspaces` (an agent may only be narrowed).
     pub fn validate_agents(&self) -> Result<(), ConfigError> {
+        if let Some(state_dir) = &self.state_dir {
+            let state_path = fs::canonicalize(state_dir).map_err(|err| {
+                ConfigError::InvalidAgentWorkspace(format!(
+                    "profile state directory is unavailable: {err}"
+                ))
+            })?;
+            if !state_dir.is_absolute() || !state_path.is_dir() {
+                return Err(ConfigError::InvalidAgentWorkspace(
+                    "profile state directory must be an existing absolute directory".to_string(),
+                ));
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let metadata = fs::metadata(&state_path).map_err(|err| {
+                    ConfigError::InvalidAgentWorkspace(format!(
+                        "cannot inspect profile state directory: {err}"
+                    ))
+                })?;
+                if metadata.permissions().mode() & 0o077 != 0 {
+                    return Err(ConfigError::InvalidAgentWorkspace(
+                        "profile state directory must not be accessible to group or others"
+                            .to_string(),
+                    ));
+                }
+            }
+            let audit_parent = self.audit_log_path.parent().ok_or_else(|| {
+                ConfigError::InvalidAgentWorkspace("audit log needs a parent directory".to_string())
+            })?;
+            if fs::canonicalize(audit_parent).ok().as_deref() != Some(state_path.as_path()) {
+                return Err(ConfigError::InvalidAgentWorkspace(
+                    "audit log must be stored in the profile state directory".to_string(),
+                ));
+            }
+        }
         if self.allowed_workspaces.is_empty() {
             return Err(ConfigError::InvalidAgentWorkspace(
                 "at least one allowed workspace directory is required".to_string(),

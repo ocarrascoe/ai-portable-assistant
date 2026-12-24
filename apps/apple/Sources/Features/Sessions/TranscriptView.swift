@@ -28,6 +28,7 @@ struct TranscriptView: View {
     @State private var showFileImporter = false
     @State private var showQuickPromptEditor = false
     @State private var isUploading = false
+    @State private var displayedEpoch: UUID?
 
     private var palette: AipaPalette { store.palette }
 
@@ -153,23 +154,26 @@ struct TranscriptView: View {
             }
         }
         .onChange(of: selectedModel) { _, newModel in
-            guard !newModel.isEmpty, let client = store.activeClient else { return }
+            guard !newModel.isEmpty, displayedEpoch == store.profileEpoch, let client = store.activeClient else { return }
+            let epoch = store.profileEpoch
             Task {
                 do {
                     try await client.setSessionModel(sessionId: session.id, model: newModel)
+                    guard store.profileEpoch == epoch else { return }
                     store.showNotice("Modelo: \(newModel)")
                 } catch {
-                    store.errorBanner = error.localizedDescription
+                    if store.profileEpoch == epoch { store.errorBanner = error.localizedDescription }
                 }
             }
         }
         .task(id: session.id) {
+            displayedEpoch = store.profileEpoch
             store.openTranscriptSessionId = session.id
             selectedModel = liveSession.model ?? ""
             await store.loadTranscript(sessionId: session.id)
         }
         .onDisappear {
-            if store.openTranscriptSessionId == session.id {
+            if displayedEpoch == store.profileEpoch, store.openTranscriptSessionId == session.id {
                 store.openTranscriptSessionId = nil
             }
         }
@@ -337,6 +341,7 @@ struct TranscriptView: View {
 
     private func sendCombined(textOverride: String?) async {
         guard let client = store.activeClient else { return }
+        let epoch = store.profileEpoch
         let baseText = (textOverride ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !baseText.isEmpty || !pendingAttachments.isEmpty else { return }
 
@@ -350,6 +355,7 @@ struct TranscriptView: View {
         if !baseText.isEmpty { lines.append(baseText) }
 
         for item in attachmentsToUpload {
+            guard store.profileEpoch == epoch else { return }
             do {
                 let saved = try await client.uploadAttachment(
                     sessionId: session.id,
@@ -357,14 +363,16 @@ struct TranscriptView: View {
                     mimeType: item.mimeType,
                     data: item.data
                 )
+                guard store.profileEpoch == epoch else { return }
                 lines.append("[Archivo adjunto (\(saved.kind)): \(saved.path)]")
             } catch {
+                guard store.profileEpoch == epoch else { return }
                 store.errorBanner = "Error subiendo \(item.filename): \(error.localizedDescription)"
             }
         }
 
         let payload = lines.joined(separator: "\n")
-        guard !payload.isEmpty else { return }
+        guard store.profileEpoch == epoch, !payload.isEmpty else { return }
         await store.sendMessage(
             to: session.id,
             text: payload,
@@ -374,6 +382,7 @@ struct TranscriptView: View {
 
     private func toggleVoiceAndSendWithAttachments() async {
         guard let client = store.activeClient else { return }
+        let epoch = store.profileEpoch
         if recorder.isRecording {
             guard let url = recorder.stopRecordingURL() else { return }
             defer { try? FileManager.default.removeItem(at: url) }
@@ -381,6 +390,7 @@ struct TranscriptView: View {
             defer { recorder.isTranscribing = false }
             do {
                 let res = try await client.transcribeAudio(fileURL: url)
+                guard store.profileEpoch == epoch else { return }
                 let spoken = res.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 let combined = [draft.trimmingCharacters(in: .whitespacesAndNewlines), spoken]
                     .filter { !$0.isEmpty }
@@ -393,7 +403,7 @@ struct TranscriptView: View {
                     draft = ""
                 }
             } catch {
-                store.errorBanner = error.localizedDescription
+                if store.profileEpoch == epoch { store.errorBanner = error.localizedDescription }
             }
         } else {
             _ = await recorder.startRecording()

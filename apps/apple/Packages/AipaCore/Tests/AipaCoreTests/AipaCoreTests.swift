@@ -5,6 +5,13 @@ import Testing
 
 @Suite("AipaCore Contract & Security Tests")
 struct AipaCoreTests {
+    @Test("Tracker quick action uses the broker dispatch contract")
+    func trackerQuickActionPayload() throws {
+        let data = try JSONEncoder().encode(TrackerDispatchPayload(session_id: "session-1", action: .tests))
+        let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: String])
+        #expect(json == ["session_id": "session-1", "action": "tests"])
+    }
+
     @Test("PairingURIParser accepts HTTPS and loopback HTTP, rejects remote HTTP")
     func pairingUriParsing() {
         let valid = PairingURIParser.parse("aipa://pair?url=https://mac.example.ts.net&token=aipa_secret&profile=personal&agent=antigravity&tracker=local_markdown&pair_code=123456")

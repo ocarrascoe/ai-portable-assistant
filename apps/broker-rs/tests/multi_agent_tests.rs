@@ -421,7 +421,7 @@ async fn tracker_dispatch_cannot_send_items_to_a_non_default_agent_session() {
                 .header("X-Aipa-Token", TOKEN)
                 .header("content-type", "application/json")
                 .body(Body::from(
-                    json!({ "session_id": "personal-chat" }).to_string(),
+                    json!({ "session_id": "personal-chat", "action": "tests" }).to_string(),
                 ))
                 .unwrap(),
         )

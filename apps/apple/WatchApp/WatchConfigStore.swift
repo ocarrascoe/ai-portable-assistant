@@ -1,7 +1,34 @@
 import Foundation
 import Security
 
+enum WatchSyncOrdering {
+    static func isObsolete(
+        currentSource: String?,
+        currentRevision: Int,
+        incomingSource: String?,
+        incomingRevision: Int?
+    ) -> Bool {
+        guard let currentSource, !currentSource.isEmpty, incomingSource == currentSource,
+              let incomingRevision, incomingRevision > 0 else { return false }
+        return incomingRevision <= currentRevision
+    }
+
+    static func accepts(
+        currentSource: String?,
+        currentRevision: Int,
+        incomingSource: String?,
+        incomingRevision: Int?,
+        hasOrderingFields: Bool
+    ) -> Bool {
+        if !hasOrderingFields { return false }
+        guard let source = incomingSource, !source.isEmpty,
+              let revision = incomingRevision, revision > 0 else { return false }
+        return (currentSource == nil || currentSource == source) && revision > currentRevision
+    }
+}
+
 struct WatchBridgeConfig: Equatable {
+    var profileId: String
     var brokerUrl: String
     var aipaToken: String
     var activeSessionId: String
@@ -15,6 +42,7 @@ struct WatchBridgeConfig: Equatable {
     var syncedAt: String
 
     static let empty = WatchBridgeConfig(
+        profileId: "",
         brokerUrl: "",
         aipaToken: "",
         activeSessionId: "",
@@ -42,23 +70,31 @@ struct WatchBridgeConfig: Equatable {
     }
 }
 
+enum WatchSyncOutcome {
+    case applied(WatchBridgeConfig)
+    case unchanged(WatchBridgeConfig)
+    case rejected(WatchBridgeConfig)
+    case keychainFailure
+}
+
 enum WatchKeychain {
     private static let service = "dev.aipa.assistant.watch"
     private static let account = "aipa_token"
 
-    static func saveToken(_ token: String) {
+    static func saveToken(_ token: String) -> Bool {
         let data = Data(token.utf8)
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
         ]
-        SecItemDelete(query as CFDictionary)
-        guard !token.isEmpty else { return }
+        let deleted = SecItemDelete(query as CFDictionary)
+        guard deleted == errSecSuccess || deleted == errSecItemNotFound else { return false }
+        guard !token.isEmpty else { return true }
         var addQuery = query
         addQuery[kSecValueData as String] = data
         addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(addQuery as CFDictionary, nil)
+        return SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess
     }
 
     static func loadToken() -> String {
@@ -81,6 +117,9 @@ enum WatchKeychain {
 }
 
 enum WatchConfigStore {
+    private static let profileIdKey = "aipa_watch_profile_id"
+    private static let sourceKey = "aipa_watch_sync_source"
+    private static let revisionKey = "aipa_watch_sync_revision"
     private static let urlKey = "aipa_watch_broker_url"
     private static let sessionIdKey = "aipa_watch_active_session_id"
     private static let titleKey = "aipa_watch_active_session_title"
@@ -94,7 +133,9 @@ enum WatchConfigStore {
 
     static func load() -> WatchBridgeConfig {
         let defaults = UserDefaults.standard
+        guard defaults.string(forKey: sourceKey) != nil else { return .empty }
         var config = WatchBridgeConfig.empty
+        config.profileId = defaults.string(forKey: profileIdKey) ?? ""
         if let savedUrl = defaults.string(forKey: urlKey), !savedUrl.isEmpty {
             config.brokerUrl = savedUrl
         }
@@ -123,14 +164,50 @@ enum WatchConfigStore {
         return config
     }
 
-    static func applySyncedDictionary(_ dict: [String: Any]) -> WatchBridgeConfig {
+    static func applySyncedDictionary(_ dict: [String: Any]) -> WatchSyncOutcome {
         let defaults = UserDefaults.standard
-        if let url = dict["brokerUrl"] as? String, !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            defaults.set(url.trimmingCharacters(in: .whitespacesAndNewlines), forKey: urlKey)
+        let currentSource = defaults.string(forKey: sourceKey)
+        let currentRevision = defaults.integer(forKey: revisionKey)
+        let incomingSource = dict["syncSource"] as? String
+        let incomingRevision = dict["syncRevision"] as? Int
+        guard WatchSyncOrdering.accepts(
+            currentSource: currentSource,
+            currentRevision: currentRevision,
+            incomingSource: incomingSource,
+            incomingRevision: incomingRevision,
+            hasOrderingFields: dict["syncSource"] != nil || dict["syncRevision"] != nil
+        ) else {
+            if WatchSyncOrdering.isObsolete(
+                currentSource: currentSource,
+                currentRevision: currentRevision,
+                incomingSource: incomingSource,
+                incomingRevision: incomingRevision
+            ) {
+                return .unchanged(load())
+            }
+            return .rejected(load())
         }
-        if let token = dict["aipaToken"] as? String, !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            WatchKeychain.saveToken(token.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
+        if let source = dict["syncSource"] as? String,
+           let revision = dict["syncRevision"] as? Int,
+           !source.isEmpty, revision > 0 {
+            guard let profileId = dict["profileId"] as? String,
+                  let url = dict["brokerUrl"] as? String,
+                  let token = dict["aipaToken"] as? String else { return .rejected(load()) }
+            let cleanURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cleanToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard cleanURL.isEmpty == cleanToken.isEmpty,
+                  cleanURL.isEmpty || !profileId.isEmpty else { return .rejected(load()) }
+            guard WatchKeychain.saveToken(cleanToken) else {
+                defaults.removeObject(forKey: urlKey)
+                defaults.removeObject(forKey: sessionIdKey)
+                NSLog("AIPA watch: unable to update Keychain; connection disabled")
+                return .keychainFailure
+            }
+            defaults.set(source, forKey: sourceKey)
+            defaults.set(revision, forKey: revisionKey)
+            defaults.set(profileId, forKey: profileIdKey)
+            defaults.set(cleanURL, forKey: urlKey)
+        } else { return .rejected(load()) }
         if let sid = dict["activeSessionId"] as? String {
             defaults.set(sid, forKey: sessionIdKey)
         }
@@ -155,7 +232,7 @@ enum WatchConfigStore {
         if let themeId = dict["themeId"] as? String, !themeId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             defaults.set(themeId.trimmingCharacters(in: .whitespacesAndNewlines), forKey: themeKey)
         }
-        return load()
+        return .applied(load())
     }
 
     static func setSafeReadOnlyMode(_ enabled: Bool) {

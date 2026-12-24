@@ -2,8 +2,10 @@ import SwiftUI
 import WatchKit
 
 struct WatchApprovalSheet: View {
+    @EnvironmentObject var sessionManager: WatchSessionManager
     let alert: WatchAlertInteraction
     let config: WatchBridgeConfig
+    let connectionEpoch: UUID
     let theme: WatchTheme
     @ObservedObject var audioRecorder: WatchAudioRecorder
     let client: WatchBrokerClient
@@ -142,6 +144,7 @@ struct WatchApprovalSheet: View {
     }
 
     private func submitDecision(approved: Bool, denyReason: String? = nil, followUpInstruction: String? = nil) async {
+        guard sessionManager.connectionEpoch == connectionEpoch else { return }
         busy = true
         localError = nil
         defer { busy = false }
@@ -153,9 +156,11 @@ struct WatchApprovalSheet: View {
                 approved: approved,
                 denyReason: denyReason
             )
+            guard sessionManager.connectionEpoch == connectionEpoch else { return }
             if let instruction = followUpInstruction, !instruction.isEmpty {
                 try? await client.sendMessage(config: config, sessionId: alert.sessionId, message: instruction)
             }
+            guard sessionManager.connectionEpoch == connectionEpoch else { return }
             WKInterfaceDevice.current().play(approved ? .success : .failure)
             let label = approved ? "Aprobado: \(alert.item.title)" : "Rechazado: \(alert.item.title)"
             onResolved(label, approved)
@@ -165,12 +170,15 @@ struct WatchApprovalSheet: View {
     }
 
     private func handleVoiceApprovalTap() async {
+        guard sessionManager.connectionEpoch == connectionEpoch else { return }
         guard let audioURL = await audioRecorder.toggleRecording() else { return }
         defer { try? FileManager.default.removeItem(at: audioURL) }
+        guard sessionManager.connectionEpoch == connectionEpoch else { return }
         busy = true
         localError = nil
         do {
             let transcript = try await client.transcribeAudioFile(config: config, fileURL: audioURL)
+            guard sessionManager.connectionEpoch == connectionEpoch else { return }
             guard !transcript.isEmpty else {
                 localError = "Audio sin voz clara"
                 busy = false

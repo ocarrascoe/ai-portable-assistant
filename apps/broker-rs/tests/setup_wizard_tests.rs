@@ -15,6 +15,10 @@ use tower::ServiceExt;
 
 use aipa_broker::config::{BrokerConfig, SecurityProfile};
 use aipa_broker::security::verify_token_digest;
+use aipa_broker::session_extras::{
+    load_conversation_models, load_session_annotations, read_session_attachment,
+    save_conversation_model, save_session_annotation, save_session_attachment,
+};
 use aipa_broker::setup_wizard::{
     SetupAnswers, detect_environment, detect_whisper_model_in_home, run_setup_cli,
     write_setup_bundle,
@@ -53,6 +57,13 @@ fn write_setup_bundle_enterprise_safe_copilot_jira_succeeds_with_0600_env() {
     assert_eq!(parsed.agent_provider, "copilot");
     assert_eq!(parsed.tracker_provider, "jira");
     assert_eq!(parsed.bind_addr, "127.0.0.1:8765");
+    let state_dir = parsed.state_dir.as_ref().expect("dedicated profile state");
+    assert_eq!(parsed.audit_log_path, state_dir.join("audit.jsonl"));
+    assert_eq!(
+        parsed.local_roadmap_path,
+        BrokerConfig::default().local_roadmap_path
+    );
+    parsed.validate_agents().expect("generated config is valid");
     assert_eq!(
         parsed.allowed_workspaces,
         vec![fs::canonicalize(workspace.path()).expect("canonicalize workspace")]
@@ -80,6 +91,8 @@ fn write_setup_bundle_enterprise_safe_copilot_jira_succeeds_with_0600_env() {
     assert!(env_raw.contains("AIPA_SECURITY_PROFILE='enterprise_safe'"));
     assert!(env_raw.contains("AIPA_AGENT_PROVIDER='copilot'"));
     assert!(env_raw.contains("AIPA_TRACKER_PROVIDER='jira'"));
+    assert!(env_raw.contains("AIPA_STATE_DIR="));
+    assert!(env_raw.contains("AIPA_AUDIT_LOG_PATH="));
     assert!(env_raw.contains(&format!("AIPA_TOKEN_HASH='{}'", outcome.token_hash)));
     assert!(env_raw.contains(&format!(
         "AIPA_COPILOT_BRIDGE_SECRET='{}'",
@@ -99,6 +112,145 @@ fn write_setup_bundle_enterprise_safe_copilot_jira_succeeds_with_0600_env() {
     assert!(outcome.pairing_uri.contains("profile=enterprise_safe"));
     assert!(outcome.pairing_uri.contains("agent=copilot"));
     assert!(outcome.pairing_uri.contains("tracker=jira"));
+}
+
+#[test]
+fn configured_profile_state_keeps_identical_session_ids_separate() {
+    let root = TempDir::new().unwrap();
+    let work_dir = root.path().join("work");
+    let personal_dir = root.path().join("personal");
+    fs::create_dir(&work_dir).unwrap();
+    fs::create_dir(&personal_dir).unwrap();
+    #[cfg(unix)]
+    for dir in [&work_dir, &personal_dir] {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let config_for = |dir: &std::path::Path| BrokerConfig {
+        state_dir: Some(dir.to_path_buf()),
+        audit_log_path: dir.join("audit.jsonl"),
+        allowed_workspaces: vec![root.path().to_path_buf()],
+        ..BrokerConfig::default()
+    };
+    let work = config_for(&work_dir);
+    let personal = config_for(&personal_dir);
+    work.validate_agents().unwrap();
+    personal.validate_agents().unwrap();
+
+    save_conversation_model(&work.models_file_path(), "same", "work-model").unwrap();
+    save_conversation_model(&personal.models_file_path(), "same", "personal-model").unwrap();
+    save_session_annotation(
+        &work.annotations_file_path(),
+        "same",
+        Some("work"),
+        None,
+        None,
+    )
+    .unwrap();
+    save_session_annotation(
+        &personal.annotations_file_path(),
+        "same",
+        Some("personal"),
+        None,
+        None,
+    )
+    .unwrap();
+    let attachment =
+        save_session_attachment(&work.attachments_dir(), "same", "note.txt", b"work").unwrap();
+    save_session_attachment(&personal.attachments_dir(), "same", "note.txt", b"personal").unwrap();
+
+    assert_eq!(
+        load_conversation_models(&work.models_file_path())["same"],
+        "work-model"
+    );
+    assert_eq!(
+        load_conversation_models(&personal.models_file_path())["same"],
+        "personal-model"
+    );
+    assert_eq!(
+        load_session_annotations(&work.annotations_file_path())["same"]
+            .title
+            .as_deref(),
+        Some("work")
+    );
+    assert_eq!(
+        load_session_annotations(&personal.annotations_file_path())["same"]
+            .title
+            .as_deref(),
+        Some("personal")
+    );
+    assert!(
+        read_session_attachment(&personal.attachments_dir(), "same", &attachment.filename).is_err()
+    );
+    assert_eq!(
+        fs::read(
+            read_session_attachment(&work.attachments_dir(), "same", &attachment.filename).unwrap()
+        )
+        .unwrap(),
+        b"work"
+    );
+
+    let mut invalid = personal;
+    invalid.audit_log_path = work_dir.join("audit.jsonl");
+    assert!(invalid.validate_agents().is_err());
+    #[cfg(unix)]
+    {
+        invalid.audit_log_path = personal_dir.join("audit.jsonl");
+        fs::set_permissions(&personal_dir, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(invalid.validate_agents().is_err());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn profile_runner_uses_only_the_selected_bundle_environment() {
+    let root = TempDir::new().expect("temporary profiles");
+    let binary = root.path().join("broker");
+    fs::write(
+        &binary,
+        "#!/bin/sh\nprintf '%s\\n%s\\n%s\\n' \"$AIPA_CONFIG\" \"$AIPA_TEST_PROFILE\" \"${AIPA_JIRA_API_TOKEN-unset}\"\n",
+    )
+    .expect("write test broker");
+    fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).expect("make executable");
+    let runner = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/broker_runner.sh");
+
+    for name in ["first", "second"] {
+        let profile = root.path().join(name);
+        fs::create_dir(&profile).expect("create profile");
+        fs::write(profile.join("aipa.toml"), "").expect("write config");
+        fs::write(
+            profile.join(".env"),
+            format!("AIPA_TEST_PROFILE='{name}'\n"),
+        )
+        .expect("write environment");
+        let output = Command::new("/bin/bash")
+            .arg(&runner)
+            .arg("--profile-dir")
+            .arg(&profile)
+            .env("HOME", root.path())
+            .env("AIPA_BROKER_BIN", &binary)
+            .env("AIPA_JIRA_API_TOKEN", "ambient-credential")
+            .env("AIPA_TEST_PROFILE", "wrong-profile")
+            .output()
+            .expect("run profile");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8(output.stdout).expect("runner output"),
+            format!("{}\n{name}\nunset\n", profile.join("aipa.toml").display())
+        );
+    }
+
+    let invalid = Command::new("/bin/bash")
+        .arg(&runner)
+        .args(["--profile-dir", "relative-profile"])
+        .env("HOME", root.path())
+        .output()
+        .expect("run invalid profile");
+    assert!(!invalid.status.success());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("Usage:"));
 }
 
 #[test]
@@ -466,6 +618,102 @@ fn setup_cli_check_and_non_interactive_work_cleanly() {
 }
 
 #[test]
+fn setup_cli_allows_a_distinct_copilot_bridge_port() {
+    let output = TempDir::new().unwrap();
+    let workspace = TempDir::new().unwrap();
+    run_setup_cli(&[
+        "--non-interactive".into(),
+        "--output-dir".into(),
+        output.path().display().to_string(),
+        "--workspace".into(),
+        workspace.path().display().to_string(),
+        "--bind-addr".into(),
+        "127.0.0.1:18765".into(),
+        "--copilot-bridge-port".into(),
+        "18766".into(),
+    ])
+    .expect("custom bridge port should be accepted");
+
+    let config = fs::read_to_string(output.path().join("aipa.toml")).unwrap();
+    let env = fs::read_to_string(output.path().join(".env")).unwrap();
+    assert!(config.contains("http://127.0.0.1:18766"));
+    assert!(env.contains("AIPA_COPILOT_BRIDGE_URL='http://127.0.0.1:18766'"));
+}
+
+#[test]
+fn setup_cli_rejects_invalid_or_colliding_bridge_ports_before_writing() {
+    let workspace = TempDir::new().unwrap();
+    for (bind_addr, port) in [
+        ("127.0.0.1:18765", "0"),
+        ("127.0.0.1:18765", "65536"),
+        ("127.0.0.1:18765", "18765"),
+    ] {
+        let output = TempDir::new().unwrap();
+        let result = run_setup_cli(&[
+            "--non-interactive".into(),
+            "--output-dir".into(),
+            output.path().display().to_string(),
+            "--workspace".into(),
+            workspace.path().display().to_string(),
+            "--bind-addr".into(),
+            bind_addr.into(),
+            "--copilot-bridge-port".into(),
+            port.into(),
+        ]);
+        assert!(result.is_err());
+        assert!(!output.path().join("aipa.toml").exists());
+        assert!(!output.path().join(".env").exists());
+    }
+    let output = TempDir::new().unwrap();
+    assert!(
+        run_setup_cli(&[
+            "--non-interactive".into(),
+            "--output-dir".into(),
+            output.path().display().to_string(),
+            "--workspace".into(),
+            workspace.path().display().to_string(),
+            "--bind-addr".into(),
+            "127.0.0.1:8766".into(),
+        ])
+        .is_err()
+    );
+    assert!(!output.path().join("aipa.toml").exists());
+}
+
+#[test]
+fn setup_refuses_to_reuse_existing_profile_state() {
+    let output = TempDir::new().unwrap();
+    let workspace = TempDir::new().unwrap();
+    let args = [
+        "--non-interactive".to_string(),
+        "--output-dir".to_string(),
+        output.path().display().to_string(),
+        "--workspace".to_string(),
+        workspace.path().display().to_string(),
+    ];
+    run_setup_cli(&args).unwrap();
+    let config_path = output.path().join("aipa.toml");
+    let env_path = output.path().join(".env");
+    let config_before = fs::read(&config_path).unwrap();
+    let env_before = fs::read(&env_path).unwrap();
+    let marker = output.path().join(".aipa-state").join("existing-data");
+    fs::write(&marker, "retained").unwrap();
+
+    let mut new_profile_args = args.to_vec();
+    new_profile_args.extend(["--profile".to_string(), "personal".to_string()]);
+    assert!(run_setup_cli(&new_profile_args).is_err());
+    assert_eq!(fs::read(&config_path).unwrap(), config_before);
+    assert_eq!(fs::read(&env_path).unwrap(), env_before);
+    assert_eq!(fs::read_to_string(&marker).unwrap(), "retained");
+
+    fs::remove_file(config_path).unwrap();
+    fs::remove_file(&env_path).unwrap();
+    assert!(run_setup_cli(&new_profile_args).is_err());
+    assert!(!env_path.exists());
+    assert_eq!(fs::read_to_string(marker).unwrap(), "retained");
+}
+
+#[test]
 fn write_setup_bundle_rejects_malformed_bind_addr_with_whitespace_or_delimiters() {
     let output = TempDir::new().expect("create output tempdir");
     let workspace = TempDir::new().expect("create workspace tempdir");
@@ -502,7 +750,7 @@ fn write_setup_bundle_rejects_malformed_bind_addr_with_whitespace_or_delimiters(
 
 #[cfg(unix)]
 #[test]
-fn write_setup_bundle_overwrites_0644_env_atomically_as_0600() {
+fn write_setup_bundle_preserves_preexisting_env() {
     use std::os::unix::fs::MetadataExt;
 
     let output = TempDir::new().expect("create output tempdir");
@@ -527,14 +775,11 @@ fn write_setup_bundle_overwrites_0644_env_atomically_as_0600() {
         agent_workspaces: Default::default(),
     };
 
-    let outcome = write_setup_bundle(output.path(), &answers).expect("overwrite stale .env");
-    let meta = fs::metadata(&outcome.env_path).expect("new metadata");
-    assert_eq!(meta.permissions().mode() & 0o777, 0o600);
-    assert_ne!(
-        meta.ino(),
-        old_ino,
-        ".env must be replaced via atomic rename of a fresh 0600 temp file"
-    );
+    assert!(write_setup_bundle(output.path(), &answers).is_err());
+    let meta = fs::metadata(&env_path).expect("existing metadata");
+    assert_eq!(meta.ino(), old_ino);
+    assert_eq!(fs::read_to_string(env_path).unwrap(), "OLD=value\n");
+    assert!(!output.path().join("aipa.toml").exists());
 }
 
 #[cfg(unix)]
@@ -789,7 +1034,9 @@ fn setup_wizard_tailscale_magicdns_uses_https_and_loopback_enterprise_safe() {
         whisper_model_path: None,
         agent_workspaces: Default::default(),
     };
-    let outcome = write_setup_bundle(output.path(), &answers).expect("write tailscale bundle");
+    let second_output = TempDir::new().expect("create second output tempdir");
+    let outcome =
+        write_setup_bundle(second_output.path(), &answers).expect("write tailscale bundle");
     assert_eq!(outcome.broker_url, "https://corp-laptop.tail999.ts.net");
     assert!(
         outcome

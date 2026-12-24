@@ -248,6 +248,7 @@ struct HomeGalaxyView: View {
 
     private func toggleVoiceCapture() async {
         guard let client = store.activeClient, let anchor = store.anchorSession else { return }
+        let epoch = store.profileEpoch
         if recorder.isRecording {
             guard let url = recorder.stopRecordingURL() else { return }
             defer { try? FileManager.default.removeItem(at: url) }
@@ -255,6 +256,7 @@ struct HomeGalaxyView: View {
             defer { recorder.isTranscribing = false }
             do {
                 let res = try await client.transcribeAudio(fileURL: url)
+                guard store.profileEpoch == epoch else { return }
                 let text = res.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else { return }
                 if store.reviewVoiceBeforeSend {
@@ -263,7 +265,7 @@ struct HomeGalaxyView: View {
                     await store.sendMessage(to: anchor.id, text: text)
                 }
             } catch {
-                store.errorBanner = error.localizedDescription
+                if store.profileEpoch == epoch { store.errorBanner = error.localizedDescription }
             }
         } else {
             _ = await recorder.startRecording()

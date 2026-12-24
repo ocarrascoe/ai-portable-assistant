@@ -29,8 +29,18 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ "$SKIP_TESTS" -eq 0 ]]; then
-  echo "[1/4] Running AipaCore Swift tests..."
+  echo "[1/4] Running AipaCore and WatchSyncOrdering Swift tests..."
   (cd "$CORE_DIR" && swift test)
+  WATCH_TEST_BIN="$(mktemp "${TMPDIR:-/tmp}/aipa-watch-sync-tests.XXXXXX")"
+  trap 'rm -f "$WATCH_TEST_BIN"' EXIT
+  swiftc \
+    "$APPLE_DIR/WatchApp/WatchConfigStore.swift" \
+    "$APPLE_DIR/WatchApp/WatchTheme.swift" \
+    "$APPLE_DIR/Tests/WatchSyncOrderingTests.swift" \
+    -o "$WATCH_TEST_BIN"
+  "$WATCH_TEST_BIN"
+  rm -f "$WATCH_TEST_BIN"
+  trap - EXIT
 fi
 
 echo "[2/4] Generating Xcode project via XcodeGen..."

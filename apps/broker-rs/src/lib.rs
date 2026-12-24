@@ -114,11 +114,7 @@ impl AppState {
         extensions: Vec<Arc<dyn ExtensionModule>>,
     ) -> Self {
         let (state_tx, _) = broadcast::channel(STATE_STREAM_CAPACITY);
-        let state_dir = config
-            .audit_log_path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
+        let state_dir = config.broker_state_dir();
         let notification_store = Arc::new(NotificationCenterStore::new(state_dir));
         let approval_authority = Arc::new(ApprovalAuthority::with_pairing_window(
             state_dir,

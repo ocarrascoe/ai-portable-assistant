@@ -8,6 +8,7 @@ export function buildRoutineWatchSyncPayload(
   themeId: string,
 ): WatchSyncPayload {
   return {
+    profileId: activeProfile.id,
     brokerUrl: activeProfile.brokerUrl,
     aipaToken: activeProfile.token,
     activeSessionId: targetSession?.id ?? '',
@@ -15,6 +16,20 @@ export function buildRoutineWatchSyncPayload(
     profile: activeProfile.profile,
     agentProvider: activeProfile.agentProvider,
     trackerProvider: activeProfile.trackerProvider,
+    themeId,
+  };
+}
+
+export function buildEmptyWatchSyncPayload(themeId: string): WatchSyncPayload {
+  return {
+    profileId: '',
+    brokerUrl: '',
+    aipaToken: '',
+    activeSessionId: '',
+    activeSessionTitle: 'AIPA',
+    profile: 'enterprise_safe',
+    agentProvider: 'copilot',
+    trackerProvider: 'none',
     themeId,
   };
 }

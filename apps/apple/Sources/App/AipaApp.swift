@@ -10,6 +10,7 @@ struct AipaApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(store: store, recorder: recorder)
+                .id(store.profileEpoch)
                 .preferredColorScheme(.dark)
                 .tint(store.palette.accentPrimary)
                 .onOpenURL { url in
@@ -17,6 +18,9 @@ struct AipaApp: App {
                 }
                 .onChange(of: scenePhase) { _, newPhase in
                     store.handleScenePhase(active: newPhase == .active)
+                }
+                .onChange(of: store.profileEpoch) { _, _ in
+                    recorder.cancelRecording()
                 }
                 .task {
                     store.startLiveSync()

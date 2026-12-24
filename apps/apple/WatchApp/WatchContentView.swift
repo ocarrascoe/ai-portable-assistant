@@ -65,6 +65,7 @@ struct WatchContentView: View {
 
             WatchConversationsView(
                 config: sessionManager.config,
+                connectionEpoch: sessionManager.connectionEpoch,
                 sessions: sessions,
                 selectedTargetId: activeTargetSession?.id ?? "",
                 client: client,
@@ -78,6 +79,7 @@ struct WatchContentView: View {
             .tag(WatchHomeTab.sessions)
 
             WatchProjectsView(
+                connectionEpoch: sessionManager.connectionEpoch,
                 client: client,
                 capabilities: capabilities,
                 trackerProvider: trackerProvider,
@@ -97,10 +99,16 @@ struct WatchContentView: View {
             followUpTask?.cancel()
             followUpTask = nil
             speechCoordinator.stopSpeaking()
+            if let url = audioRecorder.stopRecording() {
+                try? FileManager.default.removeItem(at: url)
+            }
         }
         .task { await refreshAll() }
         .onChange(of: sessionManager.config) { _, _ in
             Task { await refreshAll() }
+        }
+        .onChange(of: sessionManager.lastSyncNote) { _, note in
+            if !note.isEmpty { statusBanner = note }
         }
         .onOpenURL { url in
             guard url.scheme == "aipawatch", url.host == "dictate" else { return }
@@ -116,6 +124,7 @@ struct WatchContentView: View {
                 WatchConversationDetailView(
                     session: session,
                     config: sessionManager.config,
+                    connectionEpoch: sessionManager.connectionEpoch,
                     client: client,
                     audioRecorder: audioRecorder,
                     isPinned: session.id == activeTargetSession?.id,
@@ -128,6 +137,7 @@ struct WatchContentView: View {
             WatchApprovalSheet(
                 alert: alert,
                 config: sessionManager.config,
+                connectionEpoch: sessionManager.connectionEpoch,
                 theme: sessionManager.config.theme,
                 audioRecorder: audioRecorder,
                 client: client,
@@ -147,7 +157,9 @@ struct WatchContentView: View {
     }
 
     private func refreshAll() async {
-        guard sessionManager.config.hasCredentials else {
+        let epoch = sessionManager.connectionEpoch
+        let config = sessionManager.config
+        guard config.hasCredentials else {
             sessionManager.requestSyncFromPhone()
             if !sessionManager.lastSyncNote.isEmpty {
                 statusBanner = sessionManager.lastSyncNote
@@ -157,16 +169,19 @@ struct WatchContentView: View {
         isLoading = true
         defer { isLoading = false }
         do {
-            async let capsTask = client.fetchCapabilities(config: sessionManager.config)
-            async let sessionsTask = client.fetchSessions(config: sessionManager.config)
+            async let capsTask = client.fetchCapabilities(config: config)
+            async let sessionsTask = client.fetchSessions(config: config)
 
             let fetchedCaps = try? await capsTask
+            guard sessionManager.connectionEpoch == epoch else { return }
             capabilities = fetchedCaps
             let fetchedSessions = try await sessionsTask
+            guard sessionManager.connectionEpoch == epoch else { return }
             sessions = fetchedSessions
 
             if fetchedCaps?.features.trackers == true {
-                if let trackerResp = try? await client.fetchTrackerItems(config: sessionManager.config) {
+                if let trackerResp = try? await client.fetchTrackerItems(config: config) {
+                    guard sessionManager.connectionEpoch == epoch else { return }
                     trackerProvider = trackerResp.provider
                     trackerItems = trackerResp.items
                 }
@@ -183,11 +198,13 @@ struct WatchContentView: View {
             }
             if statusBanner.hasPrefix("HTTP") { statusBanner = "" }
         } catch {
-            statusBanner = error.localizedDescription
+            if sessionManager.connectionEpoch == epoch { statusBanner = error.localizedDescription }
         }
     }
 
     private func sendDictatedText(_ text: String) async {
+        let epoch = sessionManager.connectionEpoch
+        let config = sessionManager.config
         guard let sessionId = activeTargetSession?.id ?? fallbackSessionId else {
             statusBanner = "Selecciona una sesion primero"
             return
@@ -195,10 +212,12 @@ struct WatchContentView: View {
         isSendingVoice = true
         defer { isSendingVoice = false }
         do {
-            try await client.sendMessage(config: sessionManager.config, sessionId: sessionId, message: text)
+            try await client.sendMessage(config: config, sessionId: sessionId, message: text)
+            guard sessionManager.connectionEpoch == epoch else { return }
             WKInterfaceDevice.current().play(.success)
             statusBanner = "Enviado a \(activeTargetSession?.title ?? "AIPA")"
             await refreshAll()
+            guard sessionManager.connectionEpoch == epoch else { return }
             trackActiveRunUntilSettled(sessionId: sessionId)
         } catch {
             WKInterfaceDevice.current().play(.failure)
@@ -207,6 +226,8 @@ struct WatchContentView: View {
     }
 
     private func handleWatchAudioTap() async {
+        let epoch = sessionManager.connectionEpoch
+        let config = sessionManager.config
         guard sessionManager.config.hasCredentials else {
             WKInterfaceDevice.current().play(.click)
             sessionManager.requestSyncFromPhone()
@@ -223,6 +244,9 @@ struct WatchContentView: View {
             speechCoordinator.stopSpeaking()
             WKInterfaceDevice.current().play(.start)
             await audioRecorder.startRecording()
+            if sessionManager.connectionEpoch != epoch, let url = audioRecorder.stopRecording() {
+                try? FileManager.default.removeItem(at: url)
+            }
             return
         }
         guard let url = audioRecorder.stopRecording() else { return }
@@ -235,15 +259,18 @@ struct WatchContentView: View {
         statusBanner = "Transcribiendo..."
         defer { isSendingVoice = false }
         do {
-            let text = try await client.transcribeAudioFile(config: sessionManager.config, fileURL: url)
+            let text = try await client.transcribeAudioFile(config: config, fileURL: url)
+            guard sessionManager.connectionEpoch == epoch else { return }
             guard !text.isEmpty else {
                 statusBanner = "Audio sin voz clara"
                 return
             }
-            try await client.sendMessage(config: sessionManager.config, sessionId: sessionId, message: text)
+            try await client.sendMessage(config: config, sessionId: sessionId, message: text)
+            guard sessionManager.connectionEpoch == epoch else { return }
             WKInterfaceDevice.current().play(.success)
             statusBanner = "Enviado: \(String(text.prefix(40)))"
             await refreshAll()
+            guard sessionManager.connectionEpoch == epoch else { return }
             trackActiveRunUntilSettled(sessionId: sessionId)
         } catch {
             WKInterfaceDevice.current().play(.failure)
@@ -269,22 +296,31 @@ struct WatchContentView: View {
         guard !audioRecorder.isRecording else { return }
         speechCoordinator.stopSpeaking()
         WKInterfaceDevice.current().play(.start)
-        Task { await audioRecorder.startRecording() }
+        let epoch = sessionManager.connectionEpoch
+        Task {
+            await audioRecorder.startRecording()
+            if sessionManager.connectionEpoch != epoch, let url = audioRecorder.stopRecording() {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
     }
 
     private func trackActiveRunUntilSettled(sessionId: String) {
         followUpTask?.cancel()
+        let epoch = sessionManager.connectionEpoch
+        let config = sessionManager.config
         followUpTask = Task {
             let initialLastAssistant = try? await client
-                .fetchTranscript(config: sessionManager.config, sessionId: sessionId, limit: 4)
+                .fetchTranscript(config: config, sessionId: sessionId, limit: 4)
                 .messages
                 .last(where: { !$0.isUser })?.content
             var sawRunning = false
 
             for _ in 0..<30 {
                 try? await Task.sleep(for: .seconds(3))
-                if Task.isCancelled || !sessionManager.config.hasCredentials { return }
-                guard let fetched = try? await client.fetchSessions(config: sessionManager.config) else { continue }
+                if Task.isCancelled || sessionManager.connectionEpoch != epoch { return }
+                guard let fetched = try? await client.fetchSessions(config: config) else { continue }
+                guard sessionManager.connectionEpoch == epoch else { return }
                 sessions = fetched
 
                 guard let target = fetched.first(where: { $0.id == sessionId }) else { continue }
@@ -305,10 +341,11 @@ struct WatchContentView: View {
                     continue
                 }
                 let payload = try? await client.fetchTranscript(
-                    config: sessionManager.config,
+                    config: config,
                     sessionId: sessionId,
                     limit: 4
                 )
+                guard sessionManager.connectionEpoch == epoch else { return }
                 let latestReply = payload?.messages.last(where: { !$0.isUser })?.content ?? ""
                 let hasNewReply = !latestReply.isEmpty && latestReply != initialLastAssistant
                 if sawRunning || hasNewReply {

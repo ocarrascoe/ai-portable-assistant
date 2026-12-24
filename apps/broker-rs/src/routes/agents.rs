@@ -26,8 +26,7 @@ use crate::providers::agent::{
 };
 use crate::security::{self, AuditEntry, append_audit_log};
 use crate::session_extras::{
-    default_annotations_file_path, default_antigravity_brain_dir, default_antigravity_db_path,
-    default_attachments_dir, default_models_file_path, enrich_sessions_metadata,
+    default_antigravity_brain_dir, default_antigravity_db_path, enrich_sessions_metadata,
     list_session_artifacts, read_session_artifact, read_session_attachment,
     save_conversation_model, save_session_annotation, save_session_attachment,
     validate_single_segment_id,
@@ -206,16 +205,13 @@ pub(crate) fn emit_state_event(
 async fn list_sessions_handler(State(state): State<Arc<AppState>>) -> Response {
     match state.agent_provider.list_sessions().await {
         Ok(mut sessions) => {
-            if state.config.is_agent_enabled("antigravity")
-                || !state.config.profile.is_enterprise_safe()
-            {
-                enrich_sessions_metadata(
-                    &mut sessions,
-                    &default_antigravity_db_path(),
-                    &default_antigravity_brain_dir(),
-                    &default_annotations_file_path(),
-                );
-            }
+            enrich_sessions_metadata(
+                &mut sessions,
+                &default_antigravity_db_path(),
+                &default_antigravity_brain_dir(),
+                &state.config.annotations_file_path(),
+                state.config.is_agent_enabled("antigravity"),
+            );
             for session in &mut sessions {
                 state
                     .approval_authority
@@ -604,7 +600,7 @@ async fn set_model_handler(
     if model.is_empty() {
         return AgentError::BadRequest("model cannot be empty".to_string()).into_response();
     }
-    if let Err(err) = save_conversation_model(&default_models_file_path(), &safe_id, &model) {
+    if let Err(err) = save_conversation_model(&state.config.models_file_path(), &safe_id, &model) {
         return AgentError::ProviderFailure(format!("failed to save model: {err}")).into_response();
     }
     record_audit(&state, &device_id, "session_set_model", &model);
@@ -646,7 +642,7 @@ async fn patch_session_annotations_handler(
         return err.into_response();
     }
     let saved = match save_session_annotation(
-        &default_annotations_file_path(),
+        &state.config.annotations_file_path(),
         &safe_id,
         payload.title.as_deref(),
         payload.pinned,
@@ -696,7 +692,7 @@ async fn fork_session_handler(
         Ok(new_id) => {
             if let Some(title) = payload.title.as_deref() {
                 let _ = save_session_annotation(
-                    &default_annotations_file_path(),
+                    &state.config.annotations_file_path(),
                     &new_id,
                     Some(title),
                     None,
@@ -802,7 +798,12 @@ async fn upload_attachment_handler(
             .into_response();
     };
 
-    match save_session_attachment(&default_attachments_dir(), &session.id, &filename, &bytes) {
+    match save_session_attachment(
+        &state.config.attachments_dir(),
+        &session.id,
+        &filename,
+        &bytes,
+    ) {
         Ok(saved) => {
             record_audit(&state, &device_id, "session_attachment_upload", "allowed");
             (StatusCode::CREATED, Json(saved)).into_response()
@@ -822,7 +823,7 @@ async fn get_attachment_handler(
         Ok(session) => session,
         Err(response) => return response,
     };
-    let path = match read_session_attachment(&default_attachments_dir(), &session.id, &name) {
+    let path = match read_session_attachment(&state.config.attachments_dir(), &session.id, &name) {
         Ok(p) => p,
         Err(err) => return err.into_response(),
     };

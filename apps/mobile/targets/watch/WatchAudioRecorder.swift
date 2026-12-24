@@ -10,6 +10,7 @@ final class WatchAudioRecorder: NSObject, ObservableObject {
     private var recorder: AVAudioRecorder?
     private var currentFileURL: URL?
     private var extendedSession: WKExtendedRuntimeSession?
+    private var recordingGeneration = UUID()
 
     func toggleRecording() async -> URL? {
         if isRecording {
@@ -20,6 +21,8 @@ final class WatchAudioRecorder: NSObject, ObservableObject {
     }
 
     func startRecording() async {
+        let generation = UUID()
+        recordingGeneration = generation
         lastError = nil
         let session = AVAudioSession.sharedInstance()
         do {
@@ -33,6 +36,7 @@ final class WatchAudioRecorder: NSObject, ObservableObject {
                     session.requestRecordPermission { ok in cont.resume(returning: ok) }
                 }
             }
+            guard recordingGeneration == generation else { return }
             guard granted else {
                 lastError = "Permiso de microfono denegado."
                 return
@@ -61,12 +65,15 @@ final class WatchAudioRecorder: NSObject, ObservableObject {
     }
 
     func stopRecording() -> URL? {
+        recordingGeneration = UUID()
         recorder?.stop()
         recorder = nil
         isRecording = false
         stopExtendedSession()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        return currentFileURL
+        let url = currentFileURL
+        currentFileURL = nil
+        return url
     }
 
     private func startExtendedSessionIfNeeded() {

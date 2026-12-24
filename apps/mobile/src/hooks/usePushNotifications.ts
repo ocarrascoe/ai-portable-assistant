@@ -23,6 +23,7 @@ export function getExpoProjectId(): string | undefined {
 export async function registerDevicePushToken(
   client: AipaBrokerClient,
   deviceName = 'AIPA iPhone',
+  isCurrentProfile: () => boolean = () => true,
 ): Promise<{ ok: boolean; pushToken: string | null; message: string }> {
   if (Platform.OS === 'web') {
     return { ok: false, pushToken: null, message: 'Push nativo no disponible en web.' };
@@ -51,6 +52,9 @@ export async function registerDevicePushToken(
       return { ok: false, pushToken: null, message: 'No se obtuvo token Push del dispositivo.' };
     }
 
+    if (!isCurrentProfile()) {
+      return { ok: false, pushToken: null, message: 'El perfil cambio antes del registro Push.' };
+    }
     const reg = await client.registerPushToken(pushToken, deviceName);
     return {
       ok: true,
@@ -70,36 +74,44 @@ export function usePushNotifications(
   client: AipaBrokerClient | null,
   deviceName: string,
   onOpenFromNotification: (conversationId: string) => void,
+  activeProfileId: string | null,
+  isCurrentProfile: () => boolean,
 ) {
   const onOpenRef = useRef(onOpenFromNotification);
   onOpenRef.current = onOpenFromNotification;
 
   useEffect(() => {
     if (!client) return;
-    void registerDevicePushToken(client, deviceName);
+    let active = true;
+    const canUseProfile = () => active && isCurrentProfile();
+    void registerDevicePushToken(client, deviceName, canUseProfile);
+
+    const openIfScoped = (data: { conversationId?: unknown; profileId?: unknown } | undefined) => {
+      if (canUseProfile() && activeProfileId && data?.profileId === activeProfileId &&
+          typeof data.conversationId === 'string' && data.conversationId.trim()) {
+        onOpenRef.current(data.conversationId.trim());
+      }
+    };
 
     const sub = Notifications.addNotificationResponseReceivedListener((resp) => {
       const data = resp?.notification?.request?.content?.data as
-        | { conversationId?: unknown }
+        | { conversationId?: unknown; profileId?: unknown }
         | undefined;
-      if (typeof data?.conversationId === 'string' && data.conversationId.trim()) {
-        onOpenRef.current(data.conversationId.trim());
-      }
+      openIfScoped(data);
     });
 
     Notifications.getLastNotificationResponseAsync()
       .then((resp) => {
         const data = resp?.notification?.request?.content?.data as
-          | { conversationId?: unknown }
+          | { conversationId?: unknown; profileId?: unknown }
           | undefined;
-        if (typeof data?.conversationId === 'string' && data.conversationId.trim()) {
-          onOpenRef.current(data.conversationId.trim());
-        }
+        openIfScoped(data);
       })
       .catch(() => {});
 
     return () => {
+      active = false;
       sub.remove();
     };
-  }, [client, deviceName]);
+  }, [client, deviceName, activeProfileId, isCurrentProfile]);
 }

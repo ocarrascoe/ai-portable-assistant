@@ -19,6 +19,26 @@
     "configuration": {
       "title": "AIPA Copilot Bridge",
       "properties": {
+        "aipaBridge.profiles": {
+          "type": "array",
+          "scope": "application",
+          "default": [],
+          "description": "Optional separate bridge endpoints; each requires its own secret, port and non-overlapping workspaces. These endpoints share the VS Code process and Copilot account; they are not OS isolation. In this mode remote commands are disabled and local confirmation is required.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "port", "allowedWorkspaces"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$" },
+              "port": { "type": "integer", "minimum": 1024, "maximum": 65535 },
+              "allowedWorkspaces": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string" }
+              }
+            }
+          }
+        },
         "aipaBridge.port": {
           "type": "number",
           "scope": "application",

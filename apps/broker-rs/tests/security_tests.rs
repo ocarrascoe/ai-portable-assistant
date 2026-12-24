@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::PathBuf;
+use std::process::Command;
 use std::sync::Arc;
 
 use axum::body::Body;
@@ -42,6 +43,49 @@ fn test_config(
         audit_log_path: audit_path,
         ..BrokerConfig::default()
     }
+}
+
+#[test]
+fn revoke_device_requires_stopped_broker_state() {
+    let dir = TempDir::new().expect("create tempdir");
+    let config_path = dir.path().join("aipa.toml");
+    let config = BrokerConfig {
+        audit_log_path: dir.path().join("audit.jsonl"),
+        ..BrokerConfig::default()
+    };
+    fs::write(&config_path, toml::to_string(&config).expect("config")).expect("write config");
+    let devices_path = dir.path().join("approved_devices.json");
+    let devices = json!({
+        "test-device": {
+            "device_id": "test-device",
+            "public_key": "test-key",
+            "registered_at": "2026-01-01T00:00:00Z"
+        }
+    });
+    fs::write(&devices_path, devices.to_string()).expect("write devices");
+
+    let run_revoke = || {
+        Command::new(env!("CARGO_BIN_EXE_aipa-broker"))
+            .env_clear()
+            .env("AIPA_CONFIG", &config_path)
+            .current_dir(dir.path())
+            .args(["revoke-device", "test-device"])
+            .output()
+            .expect("run revoke")
+    };
+    let lock = aipa_broker::approval_auth::lock_broker_state(dir.path()).expect("lock state");
+    let denied = run_revoke();
+    assert!(!denied.status.success());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("stop the broker first"));
+    let unchanged: Value =
+        serde_json::from_slice(&fs::read(&devices_path).expect("read devices")).expect("json");
+    assert!(unchanged.get("test-device").is_some());
+
+    drop(lock);
+    assert!(run_revoke().status.success());
+    let revoked: Value =
+        serde_json::from_slice(&fs::read(&devices_path).expect("read devices")).expect("json");
+    assert!(revoked.get("test-device").is_none());
 }
 
 #[test]

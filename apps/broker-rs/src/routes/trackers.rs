@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 use crate::providers::agent::CreateSessionRequest;
-use crate::providers::tracker::{TrackerItem, validate_tracker_item_id};
+use crate::providers::tracker::{
+    DEFAULT_DISPATCH_INSTRUCTION, TrackerItem, validate_tracker_item_id,
+};
 use crate::routes::agents::{
     emit_state_event, extract_device_id, record_audit, require_visible_session,
     resolve_agent_workspace,
@@ -33,6 +35,26 @@ struct DispatchPayload {
     /// Agent for a new session (ignored when dispatching into an existing session).
     #[serde(default)]
     agent: Option<String>,
+    #[serde(default)]
+    action: Option<TrackerAction>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum TrackerAction {
+    Tests,
+    Rethink,
+    Breakdown,
+}
+
+impl TrackerAction {
+    fn instruction(&self) -> &'static str {
+        match self {
+            Self::Tests => "Run the tests and verify the status of the issue below.",
+            Self::Rethink => "Reconsider the approach and propose improvements; do not implement.",
+            Self::Breakdown => "Break down the issue into prioritized subtasks; do not implement.",
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -172,7 +194,7 @@ async fn dispatch_item_handler(
         None
     };
 
-    let prompt = match state.tracker_provider.build_dispatch_prompt(&id).await {
+    let mut prompt = match state.tracker_provider.build_dispatch_prompt(&id).await {
         Ok(prompt) => prompt,
         Err(err) => {
             record_audit(
@@ -184,6 +206,17 @@ async fn dispatch_item_handler(
             return err.into_response();
         }
     };
+    if let Some(action) = payload.action {
+        let Some(untrusted_issue) = prompt.strip_prefix(DEFAULT_DISPATCH_INSTRUCTION) else {
+            record_audit(&state, &device_id, "tracker_dispatch", "unsupported_prompt");
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Tracker does not support secure quick-action prompts",
+            )
+                .into_response();
+        };
+        prompt = format!("{}\n{}", action.instruction(), untrusted_issue);
+    }
 
     if let Some(session) = target_session {
         let sid = session.id;

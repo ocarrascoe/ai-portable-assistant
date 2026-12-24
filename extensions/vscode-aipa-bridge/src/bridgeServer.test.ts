@@ -513,6 +513,39 @@ describe('BridgeServer', () => {
     }
   });
 
+  it('keeps secrets, workspace access and sessions separate across two endpoints', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aipa-two-bridges-'));
+    const firstWorkspace = path.join(root, 'first');
+    const secondWorkspace = path.join(root, 'second');
+    fs.mkdirSync(firstWorkspace);
+    fs.mkdirSync(secondWorkspace);
+    try {
+      const runner: CopilotRunner = {
+        getModelName: async () => 'test',
+        runPrompt: async () => ({ reply: 'ok', proposals: [] }),
+      };
+      const first = await startTestServer(runner, 'first-secret', [firstWorkspace], true);
+      const second = await startTestServer(runner, 'second-secret', [secondWorkspace], true);
+      const headers = { 'Content-Type': 'application/json', 'X-Bridge-Secret': 'first-secret' };
+      expect((await fetch(`${second.baseUrl}/bridge/sessions`, { headers })).status).toBe(401);
+      const body = (workspace: string) => JSON.stringify({
+        session_id: 'same-id', workspace, prompt: 'hello',
+      });
+      expect((await fetch(`${first.baseUrl}/bridge/prompt`, {
+        method: 'POST', headers, body: body(secondWorkspace),
+      })).status).toBe(403);
+      expect((await fetch(`${first.baseUrl}/bridge/prompt`, {
+        method: 'POST', headers, body: body(firstWorkspace),
+      })).status).toBe(200);
+      const secondSessions = await fetch(`${second.baseUrl}/bridge/sessions`, {
+        headers: { 'X-Bridge-Secret': 'second-secret' },
+      });
+      expect(await secondSessions.json()).toEqual({ sessions: [] });
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('rejects browser Origin headers (CSRF/DNS-rebinding) and fails closed when requireAllowedWorkspaces has no entries', async () => {
     const runner: CopilotRunner = {
       getModelName: async () => 'copilot-gpt-4o',

@@ -426,6 +426,7 @@ export interface AttachmentUploadInput {
 export interface DispatchTrackerInput {
   workspace?: string;
   session_id?: string;
+  action?: 'tests' | 'rethink' | 'breakdown';
 }
 
 function normalizeBaseUrl(raw: string): string {

@@ -126,11 +126,14 @@ struct OnboardingView: View {
                 .pickerStyle(.segmented)
                 Text(
                     profileMode == .enterpriseSafe
-                        ? "Notificaciones ciegas, solo repos corporativos, aprobaciones firmadas con biometria y transcripcion local."
-                        : "Permite modulos personales aislados manteniendo secretos en Keychain y transporte HTTPS."
+                        ? "Restringe integraciones, exige aprobaciones firmadas y oculta detalles en notificaciones."
+                        : "Permite mas integraciones y notificaciones con detalles. No lo uses para datos corporativos."
                 )
                 .font(.caption)
                 .foregroundStyle(palette.textSecondary)
+                Text("Los perfiles no aislan procesos del mismo usuario de macOS. No mezcles datos corporativos y personales con esta funcion todavia. Agentes, trackers y notificaciones pueden enviar datos a sus proveedores. Para una separacion mas fuerte se necesitan controles del sistema y la autorizacion que corresponda.")
+                    .font(.caption)
+                    .foregroundStyle(palette.textSecondary)
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -203,6 +206,9 @@ struct OnboardingView: View {
                 .foregroundStyle(palette.textPrimary)
             Text("Pega el URI aipa://pair de tu Mac o introduce URL HTTPS y token manualmente.")
                 .font(.subheadline)
+                .foregroundStyle(palette.textSecondary)
+            Text("Otra conexion necesita broker, puerto, credenciales, cuentas y workspaces separados. La configuracion actual no comprueba todos estos recursos ni separa automaticamente el bridge.")
+                .font(.caption)
                 .foregroundStyle(palette.textSecondary)
 
             HStack(spacing: 8) {
@@ -459,8 +465,10 @@ struct OnboardingView: View {
             if let idx = store.profiles.firstIndex(where: { $0.id == savedProfileId }) {
                 store.profiles[idx].trackerProvider = pairResp.trackerProvider
             }
+            let epoch = store.profileEpoch
             if let client = store.activeClient {
                 let fetched = (try? await client.listSessions()) ?? []
+                guard store.profileEpoch == epoch else { return }
                 detectedSessions = fetched.filter { !$0.isSubagent && !$0.archived }
                 anchorSessionId = detectedSessions.first?.id
             }
