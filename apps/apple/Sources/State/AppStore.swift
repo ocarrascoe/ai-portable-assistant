@@ -53,6 +53,7 @@ public final class AppStore {
     public var errorBanner: String?
     public var statusNotice: String?
     public var completionBanner: String?
+    public var completionSessionId: String?
     public var showOnboarding: Bool = false
     public var pendingPairingURI: String?
 
@@ -334,6 +335,7 @@ public final class AppStore {
                 guard profileEpoch == epoch else { return }
                 if openTranscriptSessionId != session.id {
                     completionBanner = "\(session.title): \(summary)"
+                    completionSessionId = session.id
                     showNotice("Completado: \(session.title)")
                 }
                 if ttsEnabled {
@@ -744,6 +746,7 @@ public final class AppStore {
         errorBanner = nil
         statusNotice = nil
         completionBanner = nil
+        completionSessionId = nil
         loadProfileQuickPrompts()
     }
 

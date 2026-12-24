@@ -9,6 +9,7 @@ struct HomeGalaxyView: View {
     @State private var draftMessage = ""
     @State private var showTranscript = false
     @State private var transcriptTarget: AgentSession?
+    @State private var completionExpanded = false
 
     private var palette: AipaPalette { store.palette }
 
@@ -147,35 +148,38 @@ struct HomeGalaxyView: View {
     }
 
     private var ambientBackdrop: some View {
-        ZStack {
-            Image(store.themeId.wallpaperAssetName)
-                .resizable()
-                .scaledToFill()
-                .ignoresSafeArea()
+        GeometryReader { proxy in
+            ZStack {
+                Image(store.themeId.wallpaperAssetName)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .clipped()
 
-            LinearGradient(
-                colors: [
-                    palette.background.opacity(0.62),
-                    palette.background.opacity(0.32),
-                    palette.background.opacity(0.76),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
+                LinearGradient(
+                    colors: [
+                        palette.background.opacity(0.62),
+                        palette.background.opacity(0.32),
+                        palette.background.opacity(0.76),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
 
-            RadialGradient(
-                colors: [
-                    orbColor.opacity(0.24),
-                    orbColor.opacity(0.06),
-                    .clear,
-                ],
-                center: UnitPoint(x: 0.5, y: 0.36),
-                startRadius: 24,
-                endRadius: 340
-            )
-            .animation(.easeInOut(duration: 0.5), value: orbColor)
+                RadialGradient(
+                    colors: [
+                        orbColor.opacity(0.24),
+                        orbColor.opacity(0.06),
+                        .clear,
+                    ],
+                    center: UnitPoint(x: 0.5, y: 0.36),
+                    startRadius: 24,
+                    endRadius: max(proxy.size.width, proxy.size.height) * 0.45
+                )
+                .animation(.easeInOut(duration: 0.5), value: orbColor)
+            }
         }
+        .ignoresSafeArea()
     }
 
     private func approvalPill(count: Int) -> some View {
@@ -199,27 +203,64 @@ struct HomeGalaxyView: View {
     }
 
     private func completionPill(text: String) -> some View {
-        HStack(alignment: .center, spacing: 10) {
-            Image(systemName: "checkmark.seal.fill")
-                .foregroundStyle(palette.speaking)
-            Text(text)
-                .font(.footnote)
-                .foregroundStyle(palette.textPrimary)
-                .lineLimit(2)
-            Spacer()
-            Button {
-                store.completionBanner = nil
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.caption.bold())
-                    .foregroundStyle(palette.textSecondary)
-                    .frame(width: 28, height: 28)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        completionExpanded.toggle()
+                    }
+                } label: {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "checkmark.seal.fill")
+                            .foregroundStyle(palette.speaking)
+                        Text(text)
+                            .font(.subheadline)
+                            .foregroundStyle(palette.textPrimary)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(completionExpanded ? nil : 2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: completionExpanded ? "chevron.up" : "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(palette.textSecondary)
+                    }
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    store.completionBanner = nil
+                    store.completionSessionId = nil
+                    completionExpanded = false
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.bold())
+                        .foregroundStyle(palette.textSecondary)
+                        .frame(width: 28, height: 28)
+                }
+                .accessibilityLabel("Descartar resumen")
             }
-            .accessibilityLabel("Descartar resumen")
+
+            if completionExpanded, let sid = store.completionSessionId,
+               let target = store.sessions.first(where: { $0.id == sid }) {
+                Button {
+                    transcriptTarget = target
+                    showTranscript = true
+                    store.completionBanner = nil
+                    store.completionSessionId = nil
+                    completionExpanded = false
+                } label: {
+                    Label("Abrir conversacion", systemImage: "arrow.right.circle.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(palette.speaking, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(palette.card.opacity(0.68), in: .rect(cornerRadius: 20))
+        .padding(.vertical, 12)
+        .background(palette.card.opacity(0.84), in: .rect(cornerRadius: 20))
     }
 
     private var galaxyOrbStage: some View {

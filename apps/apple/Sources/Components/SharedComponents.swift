@@ -8,16 +8,30 @@ struct BannerStrip: View {
     let background: Color
     let border: Color
     let onDismiss: () -> Void
+    @State private var expanded = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: icon)
-                .foregroundStyle(tint)
-            Text(text)
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.white)
-                .lineLimit(2)
-            Spacer(minLength: 4)
+        HStack(alignment: .top, spacing: 10) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    expanded.toggle()
+                }
+            } label: {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: icon)
+                        .foregroundStyle(tint)
+                        .padding(.top, 2)
+                    Text(text)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(expanded ? nil : 2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(expanded ? "Contraer aviso" : "Expandir aviso")
+
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
                     .font(.caption.bold())
@@ -26,10 +40,10 @@ struct BannerStrip: View {
             }
             .accessibilityLabel("Cerrar aviso")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(background, in: .rect(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(border, lineWidth: 1))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(background.opacity(0.95), in: .rect(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(border, lineWidth: 1))
     }
 }
 
