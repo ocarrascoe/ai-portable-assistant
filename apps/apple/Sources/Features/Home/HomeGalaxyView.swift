@@ -30,95 +30,52 @@ struct HomeGalaxyView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 18) {
-                    if let pendingCount = store.pendingApprovals.count as Int?, pendingCount > 0 {
-                        Button(action: onOpenApprovals) {
-                            HStack(spacing: 10) {
-                                Image(systemName: "shield.lefthalf.filled")
-                                    .foregroundStyle(palette.waiting)
-                                Text("\(pendingCount) aprobacion(es) pendiente(s)")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(palette.textPrimary)
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .foregroundStyle(palette.textSecondary)
-                            }
-                            .aipaCard(palette: palette)
+            ZStack {
+                ambientBackdrop
+                    .ignoresSafeArea()
+
+                ScrollView {
+                    VStack(spacing: 16) {
+                        if !store.pendingApprovals.isEmpty {
+                            approvalPill(count: store.pendingApprovals.count)
+                                .padding(.horizontal, 16)
                         }
-                        .buttonStyle(.plain)
-                    }
 
-                    if let completion = store.completionBanner {
-                        HStack(alignment: .top, spacing: 10) {
-                            Image(systemName: "checkmark.seal.fill")
-                                .foregroundStyle(palette.speaking)
-                            Text(completion)
-                                .font(.footnote)
-                                .foregroundStyle(palette.textPrimary)
-                                .lineLimit(3)
-                            Spacer()
-                            Button {
-                                store.completionBanner = nil
-                            } label: {
-                                Image(systemName: "xmark")
-                                    .font(.caption.bold())
-                                    .foregroundStyle(palette.textSecondary)
-                            }
-                            .accessibilityLabel("Descartar resumen")
+                        if let completion = store.completionBanner {
+                            completionPill(text: completion)
+                                .padding(.horizontal, 16)
                         }
-                        .aipaCard(palette: palette)
-                    }
 
-                    galaxyOrbCard
+                        galaxyOrbStage
 
-                    if let anchor = store.anchorSession {
-                        Button {
-                            transcriptTarget = anchor
-                            showTranscript = true
-                        } label: {
-                            HStack(spacing: 12) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "anchor.circle.fill")
-                                            .foregroundStyle(palette.accentPrimary)
-                                        Text(anchor.title)
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(palette.textPrimary)
-                                            .lineLimit(1)
-                                    }
-                                    Text(anchor.preview ?? anchor.workspaceName)
-                                        .font(.caption)
-                                        .foregroundStyle(palette.textSecondary)
-                                        .lineLimit(1)
-                                }
-                                Spacer()
-                                SessionStatusBadge(
-                                    status: anchor.status,
-                                    hasPending: !anchor.pendingInteractions.isEmpty,
-                                    palette: palette
-                                )
-                            }
-                            .aipaCard(palette: palette)
+                        if let anchor = store.anchorSession {
+                            anchorBar(anchor)
+                                .padding(.horizontal, 20)
                         }
-                        .buttonStyle(.plain)
                     }
-
-                    quickComposer
+                    .padding(.top, 8)
+                    .padding(.bottom, 24)
                 }
-                .padding(16)
+                .scrollIndicators(.hidden)
+                .refreshable {
+                    await store.refreshAll()
+                }
             }
-            .refreshable {
-                await store.refreshAll()
+            .safeAreaInset(edge: .bottom) {
+                floatingComposer
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 10)
             }
-            .background(palette.background)
             .navigationTitle(store.assistantName)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         Task { await store.refreshAll() }
                     } label: {
                         Image(systemName: "arrow.clockwise")
+                            .foregroundStyle(palette.textSecondary)
                     }
                     .accessibilityLabel("Actualizar estado")
                 }
@@ -131,111 +88,280 @@ struct HomeGalaxyView: View {
         }
     }
 
-    private var galaxyOrbCard: some View {
+    private var ambientBackdrop: some View {
+        ZStack {
+            palette.background
+            RadialGradient(
+                colors: [
+                    orbColor.opacity(0.22),
+                    orbColor.opacity(0.06),
+                    .clear,
+                ],
+                center: UnitPoint(x: 0.5, y: 0.36),
+                startRadius: 24,
+                endRadius: 340
+            )
+            .animation(.easeInOut(duration: 0.5), value: orbColor)
+        }
+    }
+
+    private func approvalPill(count: Int) -> some View {
+        Button(action: onOpenApprovals) {
+            HStack(spacing: 10) {
+                Image(systemName: "shield.lefthalf.filled")
+                    .foregroundStyle(palette.waiting)
+                Text("\(count) aprobacion(es) pendiente(s)")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.textPrimary)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.textSecondary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(palette.waiting.opacity(0.14), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func completionPill(text: String) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: "checkmark.seal.fill")
+                .foregroundStyle(palette.speaking)
+            Text(text)
+                .font(.footnote)
+                .foregroundStyle(palette.textPrimary)
+                .lineLimit(2)
+            Spacer()
+            Button {
+                store.completionBanner = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.bold())
+                    .foregroundStyle(palette.textSecondary)
+                    .frame(width: 28, height: 28)
+            }
+            .accessibilityLabel("Descartar resumen")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(palette.card.opacity(0.68), in: .rect(cornerRadius: 20))
+    }
+
+    private var galaxyOrbStage: some View {
         let shouldAnimate = store.isSceneActive && (store.hasActiveAgents || recorder.isRecording)
-        return VStack(spacing: 14) {
+        return VStack(spacing: 12) {
             TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !shouldAnimate)) { timeline in
                 let t = timeline.date.timeIntervalSinceReferenceDate
                 Canvas { context, size in
                     let center = CGPoint(x: size.width / 2, y: size.height / 2)
-                    let baseRadius = min(size.width, size.height) * 0.24
-                    let pulse = shouldAnimate ? sin(t * 2.4) * 6 : 0
+                    let baseRadius = min(size.width, size.height) * 0.21
+                    let pulse = shouldAnimate ? sin(t * 2.2) * 7 : 0
 
-                    // Orbit rings
-                    for ring in [1.45, 1.85] {
+                    // Soft atmospheric orbit rings (no boxed container)
+                    for (idx, ring) in [1.42, 1.86, 2.28].enumerated() {
                         let r = baseRadius * ring
                         let rect = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
+                        let opacity = [0.28, 0.16, 0.08][idx]
                         context.stroke(
                             Path(ellipseIn: rect),
-                            with: .color(palette.border.opacity(0.65)),
+                            with: .color(orbColor.opacity(opacity)),
                             lineWidth: 1
                         )
                     }
 
-                    // Active session satellites
+                    // Active session satellites with soft glow halos
                     let sats = Array(store.primarySessions.prefix(6))
                     for (index, sat) in sats.enumerated() {
-                        let orbitR = baseRadius * (index % 2 == 0 ? 1.45 : 1.85)
-                        let speed = shouldAnimate ? 0.35 : 0.0
-                        let angle = (Double(index) / max(Double(sats.count), 1)) * 2 * .pi + t * speed
+                        let orbitR = baseRadius * (index % 2 == 0 ? 1.42 : 1.86)
+                        let speed = shouldAnimate ? 0.30 : 0.0
+                        let angle = (Double(index) / max(Double(sats.count), 1)) * 2 * .pi + t * speed - (.pi / 3)
                         let pt = CGPoint(x: center.x + cos(angle) * orbitR, y: center.y + sin(angle) * orbitR)
                         let dotColor = sat.isWaiting ? palette.waiting : (sat.isRunning ? palette.working : palette.speaking)
-                        let dotRect = CGRect(x: pt.x - 6, y: pt.y - 6, width: 12, height: 12)
+
+                        let haloRect = CGRect(x: pt.x - 13, y: pt.y - 13, width: 26, height: 26)
+                        context.fill(Path(ellipseIn: haloRect), with: .color(dotColor.opacity(0.22)))
+
+                        let dotRect = CGRect(x: pt.x - 5.5, y: pt.y - 5.5, width: 11, height: 11)
                         context.fill(Path(ellipseIn: dotRect), with: .color(dotColor))
                     }
 
-                    // Glow halo
-                    let glowR = baseRadius + 16 + pulse
-                    let glowRect = CGRect(x: center.x - glowR, y: center.y - glowR, width: glowR * 2, height: glowR * 2)
-                    context.fill(Path(ellipseIn: glowRect), with: .color(orbColor.opacity(0.20)))
+                    // Wide ambient aura
+                    let auraR = baseRadius + 46 + pulse
+                    let auraRect = CGRect(x: center.x - auraR, y: center.y - auraR, width: auraR * 2, height: auraR * 2)
+                    context.fill(
+                        Path(ellipseIn: auraRect),
+                        with: .radialGradient(
+                            Gradient(colors: [orbColor.opacity(0.32), orbColor.opacity(0.08), .clear]),
+                            center: center,
+                            startRadius: baseRadius * 0.5,
+                            endRadius: auraR
+                        )
+                    )
 
-                    // Core planet
+                    // Core glowing orb
                     let coreR = baseRadius + pulse * 0.35
                     let coreRect = CGRect(x: center.x - coreR, y: center.y - coreR, width: coreR * 2, height: coreR * 2)
                     context.fill(
                         Path(ellipseIn: coreRect),
                         with: .radialGradient(
-                            Gradient(colors: [orbColor.opacity(0.95), orbColor.opacity(0.45)]),
-                            center: center,
-                            startRadius: 4,
-                            endRadius: coreR
+                            Gradient(colors: [orbColor.opacity(0.95), orbColor.opacity(0.55), orbColor.opacity(0.22)]),
+                            center: CGPoint(x: center.x - coreR * 0.18, y: center.y - coreR * 0.22),
+                            startRadius: 2,
+                            endRadius: coreR * 1.15
                         )
                     )
-                    context.stroke(Path(ellipseIn: coreRect), with: .color(orbColor), lineWidth: 2)
+                    context.stroke(Path(ellipseIn: coreRect), with: .color(orbColor.opacity(0.75)), lineWidth: 1.5)
                 }
-                .frame(height: 230)
+                .frame(maxWidth: .infinity)
+                .frame(height: 300)
             }
             .overlay {
                 Button {
                     Task { await toggleVoiceCapture() }
                 } label: {
                     Image(systemName: recorder.isRecording ? "stop.fill" : "mic.fill")
-                        .font(.system(size: 28, weight: .semibold))
+                        .font(.system(size: 30, weight: .semibold))
                         .foregroundStyle(.white)
-                        .frame(width: 84, height: 84)
+                        .frame(width: 96, height: 96)
                 }
                 .accessibilityLabel(recorder.isRecording ? "Detener y enviar nota de voz" : "Grabar nota de voz")
             }
 
-            Text(orbStateLabel)
-                .font(.headline)
-                .foregroundStyle(palette.textPrimary)
-
-            if let activeProfile = store.activeProfile {
-                Text("\(activeProfile.profile.displayLabel) · \(activeProfile.agentProvider.capitalized)")
-                    .font(.caption)
-                    .foregroundStyle(palette.textSecondary)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .aipaCard(palette: palette)
-    }
-
-    private var quickComposer: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Mensaje rapido al ancla")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(palette.textSecondary)
-            HStack(spacing: 8) {
-                TextField("Escribe una instruccion...", text: $draftMessage, axis: .vertical)
-                    .lineLimit(1...4)
-                    .padding(12)
-                    .background(palette.elevated, in: .rect(cornerRadius: 12))
+            VStack(spacing: 10) {
+                Text(orbStateLabel)
+                    .font(.title3.weight(.semibold))
                     .foregroundStyle(palette.textPrimary)
 
-                Button {
-                    Task { await sendQuickMessage() }
-                } label: {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 32))
-                        .foregroundStyle(draftMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? palette.textSecondary : palette.accentPrimary)
+                if recorder.isRecording {
+                    recordingControlsRow
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                } else if recorder.isTranscribing {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .tint(palette.accentPrimary)
+                        Text("Procesando audio...")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(palette.textSecondary)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(palette.card.opacity(0.65), in: Capsule())
+                } else if let activeProfile = store.activeProfile {
+                    Text("\(activeProfile.profile.displayLabel) · \(activeProfile.agentProvider.capitalized)")
+                        .font(.caption)
+                        .foregroundStyle(palette.textSecondary)
                 }
-                .frame(width: 44, height: 44)
-                .disabled(draftMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.anchorSession == nil || store.isBusy)
-                .accessibilityLabel("Enviar mensaje rapido")
             }
+            .animation(.easeInOut(duration: 0.2), value: recorder.isRecording)
         }
-        .aipaCard(palette: palette)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var recordingControlsRow: some View {
+        HStack(spacing: 10) {
+            Button {
+                recorder.cancelRecording()
+            } label: {
+                Label("Cancelar", systemImage: "xmark")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(palette.error)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 40)
+                    .background(palette.error.opacity(0.14), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cancelar grabacion de voz")
+
+            Button {
+                Task { await finishVoiceCapture(sendImmediately: false) }
+            } label: {
+                Label("Revisar", systemImage: "doc.text")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(palette.textPrimary)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 40)
+                    .background(palette.card.opacity(0.75), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Transcribir para revisar antes de enviar")
+
+            Button {
+                Task { await finishVoiceCapture(sendImmediately: true) }
+            } label: {
+                Label("Enviar", systemImage: "arrow.up")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 40)
+                    .background(palette.accentPrimary, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Detener y enviar nota de voz")
+        }
+    }
+
+    private func anchorBar(_ anchor: AgentSession) -> some View {
+        Button {
+            transcriptTarget = anchor
+            showTranscript = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "anchor.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(palette.accentPrimary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(anchor.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(palette.textPrimary)
+                        .lineLimit(1)
+                    Text(anchor.preview ?? anchor.workspaceName)
+                        .font(.caption)
+                        .foregroundStyle(palette.textSecondary)
+                        .lineLimit(1)
+                }
+                Spacer()
+                SessionStatusBadge(
+                    status: anchor.status,
+                    hasPending: !anchor.pendingInteractions.isEmpty,
+                    palette: palette
+                )
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(palette.card.opacity(0.60), in: .rect(cornerRadius: 20))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var floatingComposer: some View {
+        HStack(spacing: 8) {
+            TextField("Mensaje al ancla...", text: $draftMessage, axis: .vertical)
+                .lineLimit(1...4)
+                .padding(.leading, 8)
+                .padding(.vertical, 6)
+                .foregroundStyle(palette.textPrimary)
+
+            Button {
+                Task { await sendQuickMessage() }
+            } label: {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.system(size: 32))
+                    .foregroundStyle(
+                        draftMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? palette.textSecondary.opacity(0.6)
+                            : palette.accentPrimary
+                    )
+            }
+            .frame(width: 44, height: 44)
+            .disabled(draftMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.anchorSession == nil || store.isBusy)
+            .accessibilityLabel("Enviar mensaje rapido")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.ultraThinMaterial, in: .rect(cornerRadius: 26))
+        .background(palette.card.opacity(0.45), in: .rect(cornerRadius: 26))
     }
 
     private func sendQuickMessage() async {
@@ -247,28 +373,35 @@ struct HomeGalaxyView: View {
     }
 
     private func toggleVoiceCapture() async {
-        guard let client = store.activeClient, let anchor = store.anchorSession else { return }
-        let epoch = store.profileEpoch
         if recorder.isRecording {
-            guard let url = recorder.stopRecordingURL() else { return }
-            defer { try? FileManager.default.removeItem(at: url) }
-            recorder.isTranscribing = true
-            defer { recorder.isTranscribing = false }
-            do {
-                let res = try await client.transcribeAudio(fileURL: url)
-                guard store.profileEpoch == epoch else { return }
-                let text = res.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !text.isEmpty else { return }
-                if store.reviewVoiceBeforeSend {
-                    draftMessage = text
-                } else {
-                    await store.sendMessage(to: anchor.id, text: text)
-                }
-            } catch {
-                if store.profileEpoch == epoch { store.errorBanner = error.localizedDescription }
-            }
+            await finishVoiceCapture(sendImmediately: !store.reviewVoiceBeforeSend)
         } else {
             _ = await recorder.startRecording()
+        }
+    }
+
+    private func finishVoiceCapture(sendImmediately: Bool) async {
+        guard let client = store.activeClient, let anchor = store.anchorSession else {
+            recorder.cancelRecording()
+            return
+        }
+        let epoch = store.profileEpoch
+        guard let url = recorder.stopRecordingURL() else { return }
+        defer { try? FileManager.default.removeItem(at: url) }
+        recorder.isTranscribing = true
+        defer { recorder.isTranscribing = false }
+        do {
+            let res = try await client.transcribeAudio(fileURL: url)
+            guard store.profileEpoch == epoch else { return }
+            let text = res.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return }
+            if sendImmediately {
+                await store.sendMessage(to: anchor.id, text: text)
+            } else {
+                draftMessage = draftMessage.isEmpty ? text : "\(draftMessage) \(text)"
+            }
+        } catch {
+            if store.profileEpoch == epoch { store.errorBanner = error.localizedDescription }
         }
     }
 }

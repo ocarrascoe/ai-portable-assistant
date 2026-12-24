@@ -302,6 +302,18 @@ struct TranscriptView: View {
                     .background(palette.elevated, in: .rect(cornerRadius: 16))
                     .foregroundStyle(palette.textPrimary)
 
+                if recorder.isRecording {
+                    Button {
+                        recorder.cancelRecording()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 28))
+                            .foregroundStyle(palette.error)
+                            .frame(width: 40, height: 40)
+                    }
+                    .accessibilityLabel("Cancelar grabacion de voz")
+                }
+
                 Button {
                     Task { await toggleVoiceAndSendWithAttachments() }
                 } label: {
