@@ -106,7 +106,7 @@ struct OnboardingView: View {
                 Text("Nombre del asistente")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(palette.textSecondary)
-                TextField("Ej. Atlas o AIPA", text: $assistantName)
+                TextField("Ej. YourNameBot o NicknameBot", text: $assistantName)
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
                     .padding(12)
