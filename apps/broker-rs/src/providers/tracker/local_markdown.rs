@@ -1,5 +1,6 @@
+use std::collections::HashSet;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 
@@ -25,10 +26,28 @@ pub struct LocalMarkdownProvider {
     profile: SecurityProfile,
 }
 
+const MAX_DISCOVERY_DEPTH: usize = 4;
+const SKIP_DIRS: &[&str] = &[
+    ".git",
+    "node_modules",
+    "target",
+    ".venv",
+    "venv",
+    "dist",
+    "build",
+    "Pods",
+    ".expo",
+    "DerivedData",
+];
+
 impl LocalMarkdownProvider {
     #[must_use]
     pub fn from_config(config: &BrokerConfig) -> Self {
-        let candidate = if config.local_roadmap_path.is_relative()
+        let raw = config.local_roadmap_path.to_string_lossy();
+        let trimmed = raw.trim();
+        let candidate = if trimmed.eq_ignore_ascii_case("auto") || trimmed.contains(',') {
+            PathBuf::from(trimmed)
+        } else if config.local_roadmap_path.is_relative()
             && let Some(root) = config.allowed_workspaces.first()
         {
             root.join(&config.local_roadmap_path)
@@ -52,29 +71,145 @@ impl LocalMarkdownProvider {
         }
     }
 
-    fn validated_path(&self) -> Result<PathBuf, TrackerError> {
-        if self.roadmap_path.as_os_str().is_empty() {
+    fn validate_file(&self, path: &Path) -> Result<PathBuf, TrackerError> {
+        if self.profile.is_enterprise_safe() || !self.allowed_workspaces.is_empty() {
+            return resolve_safe_workspace(&self.allowed_workspaces, path)
+                .map_err(|err| TrackerError::ProviderFailure(err.to_string()));
+        }
+        Ok(path.to_path_buf())
+    }
+
+    fn discover_roadmaps(&self) -> Result<Vec<PathBuf>, TrackerError> {
+        let raw = self.roadmap_path.to_string_lossy();
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
             return Err(TrackerError::NotConfigured(
                 "local_roadmap_path is not configured".to_string(),
             ));
         }
-        if self.profile.is_enterprise_safe() || !self.allowed_workspaces.is_empty() {
-            return resolve_safe_workspace(&self.allowed_workspaces, &self.roadmap_path)
-                .map_err(|err| TrackerError::ProviderFailure(err.to_string()));
+
+        let mut results = Vec::new();
+        let mut seen = HashSet::new();
+
+        if trimmed.eq_ignore_ascii_case("auto") {
+            if self.allowed_workspaces.is_empty() {
+                return Err(TrackerError::NotConfigured(
+                    "allowed_workspaces is empty; cannot auto-discover ROADMAP.md".to_string(),
+                ));
+            }
+            for root in &self.allowed_workspaces {
+                collect_roadmaps_in_dir(root, 0, &mut results, &mut seen);
+            }
+            results.sort();
+            return Ok(results
+                .into_iter()
+                .filter_map(|p| self.validate_file(&p).ok())
+                .collect());
         }
-        Ok(self.roadmap_path.clone())
+
+        if trimmed.contains(',') {
+            for part in trimmed.split(',') {
+                let p = part.trim();
+                if p.is_empty() {
+                    continue;
+                }
+                let candidate = {
+                    let path = PathBuf::from(p);
+                    if path.is_relative()
+                        && let Some(root) = self.allowed_workspaces.first()
+                    {
+                        root.join(path)
+                    } else {
+                        path
+                    }
+                };
+                if let Ok(valid) = self.validate_file(&candidate)
+                    && valid.is_file()
+                    && seen.insert(valid.clone())
+                {
+                    results.push(valid);
+                }
+            }
+            return Ok(results);
+        }
+
+        if self.roadmap_path.is_dir() {
+            collect_roadmaps_in_dir(&self.roadmap_path, 0, &mut results, &mut seen);
+            results.sort();
+            return Ok(results
+                .into_iter()
+                .filter_map(|p| self.validate_file(&p).ok())
+                .collect());
+        }
+
+        let single = self.validate_file(&self.roadmap_path)?;
+        Ok(vec![single])
     }
 
-    fn read_markdown(&self) -> Result<(PathBuf, String), TrackerError> {
-        let path = self.validated_path()?;
-        let content = fs::read_to_string(&path).map_err(|err| {
-            if err.kind() == std::io::ErrorKind::NotFound {
-                TrackerError::NotConfigured(format!("roadmap file not found at {}", path.display()))
-            } else {
-                TrackerError::ProviderFailure(format!("failed to read roadmap file: {err}"))
+    fn read_all_markdown(&self) -> Result<Vec<(PathBuf, String)>, TrackerError> {
+        let paths = self.discover_roadmaps()?;
+        if paths.is_empty() {
+            return Err(TrackerError::NotConfigured(
+                "no ROADMAP.md files found".to_string(),
+            ));
+        }
+
+        let mut loaded = Vec::with_capacity(paths.len());
+        let multi = paths.len() > 1;
+        for path in paths {
+            match fs::read_to_string(&path) {
+                Ok(content) => loaded.push((path, content)),
+                Err(err) if multi && err.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                    return Err(TrackerError::NotConfigured(format!(
+                        "roadmap file not found at {}",
+                        path.display()
+                    )));
+                }
+                Err(err) => {
+                    return Err(TrackerError::ProviderFailure(format!(
+                        "failed to read roadmap file: {err}"
+                    )));
+                }
             }
-        })?;
-        Ok((path, content))
+        }
+        Ok(loaded)
+    }
+}
+
+fn collect_roadmaps_in_dir(
+    dir: &Path,
+    depth: usize,
+    out: &mut Vec<PathBuf>,
+    seen: &mut HashSet<PathBuf>,
+) {
+    if depth > MAX_DISCOVERY_DEPTH {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_symlink() {
+            continue;
+        }
+        if file_type.is_file() {
+            if path.file_name().and_then(|n| n.to_str()) == Some("ROADMAP.md") {
+                let canon = path.canonicalize().unwrap_or_else(|_| path.clone());
+                if seen.insert(canon.clone()) {
+                    out.push(canon);
+                }
+            }
+        } else if file_type.is_dir() {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if !name.is_empty() && !SKIP_DIRS.contains(&name) && !name.starts_with('.') {
+                collect_roadmaps_in_dir(&path, depth + 1, out, seen);
+            }
+        }
     }
 }
 
@@ -85,8 +220,17 @@ impl TaskTrackerProvider for LocalMarkdownProvider {
     }
 
     async fn list_items(&self) -> Result<Vec<TrackerItem>, TrackerError> {
-        let (_, content) = self.read_markdown()?;
-        Ok(parse_markdown_items(&content))
+        let docs = self.read_all_markdown()?;
+        let mut all_items = Vec::new();
+        let mut seen_ids = HashSet::new();
+        for (_, content) in docs {
+            for item in parse_markdown_items(&content) {
+                if seen_ids.insert(item.id.to_ascii_lowercase()) {
+                    all_items.push(item);
+                }
+            }
+        }
+        Ok(all_items)
     }
 
     async fn transition_item(&self, id: &str, status: &str) -> Result<TrackerItem, TrackerError> {
@@ -96,14 +240,22 @@ impl TaskTrackerProvider for LocalMarkdownProvider {
             return Err(TrackerError::InvalidStatus(status.to_string()));
         }
 
-        let (path, content) = self.read_markdown()?;
-        let (updated_content, updated_item) = update_row_status(&content, valid_id, target_status)?;
-
-        fs::write(&path, updated_content).map_err(|err| {
-            TrackerError::ProviderFailure(format!("failed to write roadmap file: {err}"))
-        })?;
-
-        Ok(updated_item)
+        let docs = self.read_all_markdown()?;
+        for (path, content) in docs {
+            match update_row_status(&content, valid_id, target_status) {
+                Ok((updated_content, updated_item)) => {
+                    fs::write(&path, updated_content).map_err(|err| {
+                        TrackerError::ProviderFailure(format!(
+                            "failed to write roadmap file: {err}"
+                        ))
+                    })?;
+                    return Ok(updated_item);
+                }
+                Err(TrackerError::ItemNotFound(_)) => continue,
+                Err(err) => return Err(err),
+            }
+        }
+        Err(TrackerError::ItemNotFound(valid_id.to_string()))
     }
 
     async fn build_dispatch_prompt(&self, id: &str) -> Result<String, TrackerError> {
