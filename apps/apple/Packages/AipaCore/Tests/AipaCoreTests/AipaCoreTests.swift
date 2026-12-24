@@ -12,6 +12,23 @@ struct AipaCoreTests {
         #expect(json == ["session_id": "session-1", "action": "tests"])
     }
 
+    @Test("AipaWidgetSnapshot round-trips cleanly with theme metadata")
+    func widgetSnapshotRoundTrip() throws {
+        let snap = AipaWidgetSnapshot(
+            assistantName: "AIPA",
+            profileLabel: "Empresa",
+            themeId: AipaThemeId.cosmos.rawValue,
+            runningCount: 2,
+            waitingCount: 1,
+            isRecording: false,
+            statusText: "1 aprobacion(es)"
+        )
+        let data = try JSONEncoder().encode(snap)
+        let decoded = try JSONDecoder().decode(AipaWidgetSnapshot.self, from: data)
+        #expect(decoded == snap)
+        #expect(decoded.themeId == "cosmos")
+    }
+
     @Test("PairingURIParser accepts HTTPS and loopback HTTP, rejects remote HTTP")
     func pairingUriParsing() {
         let valid = PairingURIParser.parse("aipa://pair?url=https://mac.example.ts.net&token=aipa_secret&profile=personal&agent=antigravity&tracker=local_markdown&pair_code=123456")

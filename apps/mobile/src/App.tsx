@@ -780,6 +780,7 @@ const AipaMainScreen: React.FC<{
         isTranscribing={voice.isTranscribing}
         onSelectSessionId={setSelectedSessionId}
         onToggleVoice={handleToggleQuickVoice}
+        onCancelVoice={() => void voice.cancelRecording()}
         onOpenChat={openSessionTranscript}
       />
 

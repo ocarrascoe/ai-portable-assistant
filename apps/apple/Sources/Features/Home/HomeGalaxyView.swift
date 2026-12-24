@@ -88,6 +88,13 @@ struct HomeGalaxyView: View {
                     TranscriptView(store: store, recorder: recorder, session: target)
                 }
             }
+            .onChange(of: store.pendingVoiceTrigger) { _, triggered in
+                guard triggered else { return }
+                store.pendingVoiceTrigger = false
+                if !recorder.isRecording {
+                    Task { _ = await recorder.startRecording() }
+                }
+            }
         }
     }
 
@@ -125,22 +132,16 @@ struct HomeGalaxyView: View {
                 Label("Gestionar perfiles", systemImage: "gearshape")
             }
         } label: {
-            HStack(spacing: 5) {
-                Image(
-                    systemName: store.activeProfile?.profile.isEnterpriseSafe == true
-                        ? "building.2.fill"
-                        : "person.crop.circle.fill"
-                )
-                .font(.caption.weight(.semibold))
-                Text(store.activeProfile?.profile.shortLabel ?? "Perfil")
-                    .font(.caption.weight(.semibold))
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.semibold))
-            }
-            .foregroundStyle(palette.textPrimary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(palette.card.opacity(0.65), in: Capsule())
+            Image(
+                systemName: store.activeProfile?.profile.isEnterpriseSafe == true
+                    ? "building.2"
+                    : "person.circle"
+            )
+            .foregroundStyle(
+                store.activeProfile?.profile.isEnterpriseSafe == true
+                    ? palette.accentPrimary
+                    : palette.textSecondary
+            )
         }
         .accessibilityLabel("Cambiar perfil")
     }

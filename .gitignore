@@ -30,6 +30,7 @@ apps/apple/Packages/*/.build/
 apps/apple/Packages/*/.swiftpm/
 apps/apple/Sources/Info.plist
 apps/apple/WatchApp/Info.plist
+apps/apple/LiveActivity/Info.plist
 DerivedData/
 
 # OS & editors

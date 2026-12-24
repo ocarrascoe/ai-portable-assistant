@@ -22,6 +22,16 @@ struct AipaApp: App {
                 .onChange(of: store.profileEpoch) { _, _ in
                     recorder.cancelRecording()
                 }
+                .onChange(of: recorder.isRecording) { _, isRec in
+                    store.syncLiveActivity(isRecording: isRec, recordingStartedAt: recorder.recordingStartedAt)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .aipaStartVoiceFromIntent)) { _ in
+                    store.selectedTab = .home
+                    store.pendingVoiceTrigger = true
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .aipaRefreshFromIntent)) { _ in
+                    Task { await store.refreshAll() }
+                }
                 .task {
                     store.startLiveSync()
                 }

@@ -16,6 +16,7 @@ interface Props {
   isTranscribing: boolean;
   onSelectSessionId: (id: string) => void;
   onToggleVoice: (targetSessionId: string) => Promise<void>;
+  onCancelVoice?: () => void;
   onOpenChat: (session: AgentSession) => void;
 }
 
@@ -29,12 +30,23 @@ export const QuickPushAndSendPill: React.FC<Props> = ({
   isTranscribing,
   onSelectSessionId,
   onToggleVoice,
+  onCancelVoice,
   onOpenChat,
 }) => {
   const { styles: s, appTheme } = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
   const bottomOffset = Math.max(insets.bottom, 10) + 60;
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
+
+  useEffect(() => {
+    if (!isRecording) {
+      setElapsedSec(0);
+      return;
+    }
+    const timer = setInterval(() => setElapsedSec((prev) => prev + 1), 1000);
+    return () => clearInterval(timer);
+  }, [isRecording]);
 
   useEffect(() => {
     if (!feedback) return;
@@ -73,10 +85,11 @@ export const QuickPushAndSendPill: React.FC<Props> = ({
     setFeedback(`Destino: ${next.title}`);
   };
 
+  const formattedElapsed = `${Math.floor(elapsedSec / 60)}:${String(elapsedSec % 60).padStart(2, '0')}`;
   const label = isTranscribing
     ? 'Transcribiendo audio...'
     : isRecording
-      ? 'Grabando... Toca para enviar'
+      ? `Grabando ${formattedElapsed} · Enviar`
       : `Voz rapida -> ${target.title}`;
 
   return (
@@ -118,7 +131,16 @@ export const QuickPushAndSendPill: React.FC<Props> = ({
           </Text>
         </TouchableOpacity>
 
-        {ordered.length > 1 ? (
+        {isRecording && onCancelVoice ? (
+          <TouchableOpacity
+            style={s.cycleBtn}
+            onPress={onCancelVoice}
+            accessibilityRole="button"
+            accessibilityLabel="Cancelar grabacion de voz"
+          >
+            <Text style={[s.cycleText, { color: appTheme.colors.danger }]}>Cancelar</Text>
+          </TouchableOpacity>
+        ) : ordered.length > 1 ? (
           <TouchableOpacity
             style={s.cycleBtn}
             onPress={cycleTarget}

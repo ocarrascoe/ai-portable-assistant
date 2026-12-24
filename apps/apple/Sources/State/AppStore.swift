@@ -56,6 +56,7 @@ public final class AppStore {
 
     public var selectedTab: RootTab = .home
     public var hapticTrigger: Int = 0
+    public var pendingVoiceTrigger: Bool = false
 
     @ObservationIgnored private let defaults = UserDefaults.standard
     @ObservationIgnored private let keychain = KeychainStore()
@@ -214,6 +215,15 @@ public final class AppStore {
             showOnboarding = true
             return
         }
+        if raw.hasPrefix("aipa://home") {
+            selectedTab = .home
+            let action = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "action" })?.value
+            if action == "voice" {
+                pendingVoiceTrigger = true
+            }
+            return
+        }
         if raw.hasPrefix("aipa://session/") {
             let linkProfile = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                 .queryItems?.first(where: { $0.name == "profileId" })?.value
@@ -293,6 +303,7 @@ public final class AppStore {
             }
 
             syncWatchContext()
+            syncLiveActivity()
         } catch {
             if profileEpoch == epoch { errorBanner = error.localizedDescription }
         }
@@ -574,6 +585,7 @@ public final class AppStore {
         themeId = next
         defaults.set(next.rawValue, forKey: Self.themeKey)
         syncWatchContext()
+        syncLiveActivity()
     }
 
     public func setTTSEnabled(_ enabled: Bool) {
@@ -636,6 +648,24 @@ public final class AppStore {
         ])
     }
 
+    public func syncLiveActivity(isRecording: Bool = false, recordingStartedAt: Date? = nil) {
+        guard let profile = activeProfile else {
+            LiveActivityCoordinator.shared.endAll()
+            return
+        }
+        let running = sessions.filter(\.isRunning).count
+        let waiting = pendingApprovals.count
+        LiveActivityCoordinator.shared.syncState(
+            assistantName: profile.assistantName,
+            profileLabel: profile.profile.shortLabel,
+            themeId: themeId,
+            runningCount: running,
+            waitingCount: waiting,
+            isRecording: isRecording,
+            recordingStartedAt: recordingStartedAt
+        )
+    }
+
     public func showNotice(_ text: String) {
         statusNotice = text
         Task { [weak self] in
@@ -648,6 +678,8 @@ public final class AppStore {
 
     private func clearSessionState() {
         profileEpoch = UUID()
+        pendingVoiceTrigger = false
+        LiveActivityCoordinator.shared.endAll()
         SpeechSynthesizer.shared.stop()
         previousStatuses.removeAll()
         capabilities = nil

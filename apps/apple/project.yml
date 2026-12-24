@@ -23,6 +23,8 @@ targets:
       - path: Sources
     dependencies:
       - package: AipaCore
+      - target: AipaLiveActivity
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.aipa.assistant
@@ -60,6 +62,30 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: false
           NSAllowsLocalNetworking: true
+        NSSupportsLiveActivities: true
+  AipaLiveActivity:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: LiveActivity
+    dependencies:
+      - package: AipaCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.aipa.assistant.liveactivity
+        PRODUCT_NAME: AipaLiveActivity
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
+    info:
+      path: LiveActivity/Info.plist
+      properties:
+        CFBundleDisplayName: "$(AIPA_APP_NAME)"
+        CFBundleShortVersionString: "1.0.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
   AipaWatch:
     type: application
     platform: watchOS
