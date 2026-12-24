@@ -3,6 +3,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import type { TrackerItem } from '../api/aipaClient';
 import type { AppTheme } from '../theme/themes';
 import { RefreshIcon } from './icons';
+import { SwipeableTaskCard } from './SwipeableTaskCard';
 
 export type TaskQuickAction = 'tests' | 'rethink' | 'breakdown';
 
@@ -226,112 +227,142 @@ export const TrackersView: React.FC<TrackersViewProps> = ({
           const isDone = classifyStatus(item.status) === 'done';
           const isExpanded = expandedId === item.id;
           return (
-            <View
+            <SwipeableTaskCard
               key={item.id}
-              style={[
-                styles.card,
-                {
-                  backgroundColor: theme.colors.bgCard,
-                  borderColor: isExpanded
-                    ? theme.colors.accentPrimaryBorder
-                    : theme.colors.borderSubtle,
-                },
-              ]}
+              theme={theme}
+              isDone={isDone}
+              disabled={busy}
+              onSwipeComplete={() => void onMarkDone(item.id)}
+              onSwipeDispatch={() => void onDispatchItem(item.id)}
+              onSwipeDiscard={() => confirmDiscard(item)}
             >
-              <Pressable
-                onPress={() => setExpandedId(isExpanded ? null : item.id)}
-                accessibilityRole="button"
-                accessibilityLabel={`Ver detalle de ${item.key}`}
-                style={styles.cardHeaderPress}
+              <View
+                style={[
+                  styles.card,
+                  {
+                    backgroundColor: theme.colors.bgCard,
+                    borderColor: isExpanded
+                      ? theme.colors.accentPrimaryBorder
+                      : theme.colors.borderSubtle,
+                  },
+                ]}
               >
-                <View style={styles.rowBetween}>
-                  <Text style={[styles.keyText, { color: theme.colors.accentPrimary }]}>
-                    {item.key}
+                <Pressable
+                  onPress={() => setExpandedId(isExpanded ? null : item.id)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Ver detalle de ${item.key}`}
+                  style={styles.cardHeaderPress}
+                >
+                  <View style={styles.rowBetween}>
+                    <Text style={[styles.keyText, { color: theme.colors.accentPrimary }]}>
+                      {item.key}
+                    </Text>
+                    <Text style={[styles.statusText, { color: theme.colors.textSecondary }]}>
+                      {item.status} · {item.priority}
+                    </Text>
+                  </View>
+                  <Text style={[styles.summaryText, { color: theme.colors.textPrimary }]}>
+                    {item.summary}
                   </Text>
-                  <Text style={[styles.statusText, { color: theme.colors.textSecondary }]}>
-                    {item.status} · {item.priority}
-                  </Text>
-                </View>
-                <Text style={[styles.summaryText, { color: theme.colors.textPrimary }]}>
-                  {item.summary}
-                </Text>
-                {item.description ? (
-                  <Text
-                    style={[styles.mutedText, { color: theme.colors.textSecondary }]}
-                    numberOfLines={isExpanded ? undefined : 2}
-                  >
-                    {item.description}
-                  </Text>
-                ) : null}
-                <Text style={[styles.detailHint, { color: theme.colors.textMuted }]}>
-                  {isExpanded ? 'Ocultar detalle' : 'Tocar para ver detalle y acciones rapidas'}
-                </Text>
-              </Pressable>
-
-              {isExpanded ? (
-                <View style={styles.quickActionsWrap}>
-                  {onRunTaskAction ? (
-                    <View style={styles.quickChipsRow}>
-                      {(
-                        [
-                          ['tests', 'Correr tests'],
-                          ['rethink', 'Repensar'],
-                          ['breakdown', 'Desglosar tareas'],
-                        ] as Array<[TaskQuickAction, string]>
-                      ).map(([action, label]) => (
-                        <Pressable
-                          key={action}
-                          onPress={() => void onRunTaskAction(item, action)}
-                          disabled={busy}
-                          style={[
-                            styles.quickChip,
-                            {
-                              backgroundColor: theme.colors.accentPrimarySoft,
-                              borderColor: theme.colors.accentPrimaryBorder,
-                            },
-                          ]}
-                        >
-                          <Text style={[styles.quickChipText, { color: theme.colors.accentPrimary }]}>
-                            {label}
-                          </Text>
-                        </Pressable>
-                      ))}
-                    </View>
+                  {item.description ? (
+                    <Text
+                      style={[styles.mutedText, { color: theme.colors.textSecondary }]}
+                      numberOfLines={isExpanded ? undefined : 2}
+                    >
+                      {item.description}
+                    </Text>
                   ) : null}
+                </Pressable>
 
-                  <View style={styles.actionsRow}>
+                <View style={styles.miniActionsRow}>
+                  <Pressable
+                    onPress={() => void onDispatchItem(item.id)}
+                    disabled={busy}
+                    style={[
+                      styles.miniActionBtn,
+                      {
+                        backgroundColor: theme.colors.activeChipBg,
+                        borderColor: theme.colors.activeChipBorder,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.miniActionText, { color: theme.colors.activeChipText }]}>
+                      Despachar
+                    </Text>
+                  </Pressable>
+                  {!isDone ? (
                     <Pressable
-                      onPress={() => void onDispatchItem(item.id)}
+                      onPress={() => void onMarkDone(item.id)}
                       disabled={busy}
                       style={[
-                        styles.actionBtn,
+                        styles.miniActionBtn,
                         {
-                          backgroundColor: theme.colors.activeChipBg,
-                          borderColor: theme.colors.activeChipBorder,
+                          backgroundColor: theme.colors.bgElevated,
+                          borderColor: theme.colors.borderSubtle,
                         },
                       ]}
                     >
-                      <Text style={[styles.actionBtnText, { color: theme.colors.activeChipText }]}>
-                        Despachar
+                      <Text style={[styles.miniActionText, { color: theme.colors.textPrimary }]}>
+                        Hecha
                       </Text>
                     </Pressable>
-                    {!isDone ? (
-                      <Pressable
-                        onPress={() => void onMarkDone(item.id)}
-                        disabled={busy}
-                        style={[
-                          styles.actionBtn,
-                          {
-                            backgroundColor: theme.colors.bgElevated,
-                            borderColor: theme.colors.borderSubtle,
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.actionBtnText, { color: theme.colors.textPrimary }]}>
-                          Completar
-                        </Text>
-                      </Pressable>
+                  ) : null}
+                  <Pressable
+                    onPress={() => setExpandedId(isExpanded ? null : item.id)}
+                    style={[
+                      styles.miniMoreBtn,
+                      {
+                        backgroundColor: theme.colors.bgElevated,
+                        borderColor: isExpanded
+                          ? theme.colors.accentPrimaryBorder
+                          : theme.colors.borderSubtle,
+                      },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel={isExpanded ? 'Ocultar acciones' : 'Mas acciones'}
+                  >
+                    <Text
+                      style={[
+                        styles.miniActionText,
+                        { color: isExpanded ? theme.colors.accentPrimary : theme.colors.textSecondary },
+                      ]}
+                    >
+                      {isExpanded ? 'Menos' : 'Mas'}
+                    </Text>
+                  </Pressable>
+                </View>
+
+                {isExpanded ? (
+                  <View style={styles.quickActionsWrap}>
+                    {onRunTaskAction ? (
+                      <View style={styles.quickChipsRow}>
+                        {(
+                          [
+                            ['tests', 'Correr tests'],
+                            ['rethink', 'Repensar'],
+                            ['breakdown', 'Desglosar tareas'],
+                          ] as Array<[TaskQuickAction, string]>
+                        ).map(([action, label]) => (
+                          <Pressable
+                            key={action}
+                            onPress={() => void onRunTaskAction(item, action)}
+                            disabled={busy}
+                            style={[
+                              styles.quickChip,
+                              {
+                                backgroundColor: theme.colors.accentPrimarySoft,
+                                borderColor: theme.colors.accentPrimaryBorder,
+                              },
+                            ]}
+                          >
+                            <Text style={[styles.quickChipText, { color: theme.colors.accentPrimary }]}>
+                              {label}
+                            </Text>
+                          </Pressable>
+                        ))}
+                      </View>
                     ) : null}
+
                     <Pressable
                       onPress={() => confirmDiscard(item)}
                       disabled={busy}
@@ -344,13 +375,13 @@ export const TrackersView: React.FC<TrackersViewProps> = ({
                       ]}
                     >
                       <Text style={[styles.actionBtnText, { color: theme.colors.danger }]}>
-                        Cerrar
+                        Cerrar / Descartar
                       </Text>
                     </Pressable>
                   </View>
-                </View>
-              ) : null}
-            </View>
+                ) : null}
+              </View>
+            </SwipeableTaskCard>
           );
         })
       )}
@@ -395,7 +426,27 @@ const styles = StyleSheet.create({
   summaryText: { fontSize: 15, fontWeight: '700' },
   mutedText: { fontSize: 13, lineHeight: 18 },
   detailHint: { fontSize: 11.5, marginTop: 2 },
-  quickActionsWrap: { gap: 8, marginTop: 4 },
+  miniActionsRow: { flexDirection: 'row', gap: 6, marginTop: 2 },
+  miniActionBtn: {
+    flex: 1,
+    minHeight: 36,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  miniMoreBtn: {
+    minHeight: 36,
+    minWidth: 58,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  miniActionText: { fontSize: 12, fontWeight: '700' },
+  quickActionsWrap: { gap: 8, marginTop: 2 },
   quickChipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   quickChip: {
     minHeight: 36,
