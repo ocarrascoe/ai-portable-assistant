@@ -1028,6 +1028,10 @@ pub fn save_session_attachment(
                     | "webp"
                     | "heic"
                     | "heif"
+                    | "mp4"
+                    | "mov"
+                    | "m4v"
+                    | "webm"
                     | "pdf"
                     | "txt"
                     | "log"
@@ -1043,6 +1047,8 @@ pub fn save_session_attachment(
         "png" | "jpg" | "jpeg" | "webp" | "heic" | "heif"
     ) {
         "image"
+    } else if matches!(ext.as_str(), "mp4" | "mov" | "m4v" | "webm") {
+        "video"
     } else {
         "document"
     }

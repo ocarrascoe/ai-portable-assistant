@@ -121,13 +121,17 @@ export const TranscriptFooter: React.FC<Props> = ({
       Alert.alert('Permiso de galeria', 'Activa el acceso a Fotos en Ajustes.');
       return;
     }
-    const res = await ImagePicker.launchImageLibraryAsync({ quality: 0.85 });
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images', 'videos'],
+      quality: 0.85,
+    });
     const asset = res.assets?.[0];
     if (res.canceled || !asset) return;
+    const isVideo = asset.type === 'video' || (asset.mimeType ?? '').startsWith('video/');
     await uploadLocalAsset(
       asset.uri,
-      asset.fileName || `photo-${Date.now()}.jpg`,
-      asset.mimeType || 'image/jpeg',
+      asset.fileName || (isVideo ? `video-${Date.now()}.mp4` : `photo-${Date.now()}.jpg`),
+      asset.mimeType || (isVideo ? 'video/mp4' : 'image/jpeg'),
     );
   };
 
