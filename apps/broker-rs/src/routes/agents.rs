@@ -148,7 +148,7 @@ pub fn router() -> Router<Arc<AppState>> {
         )
         .route(
             "/v1/agents/sessions/{id}/attachments",
-            post(upload_attachment_handler).layer(DefaultBodyLimit::max(25 * 1024 * 1024)),
+            post(upload_attachment_handler).layer(DefaultBodyLimit::max(55 * 1024 * 1024)),
         )
         .route(
             "/v1/agents/sessions/{id}/attachments/{name}",

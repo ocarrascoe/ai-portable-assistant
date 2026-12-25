@@ -1,4 +1,5 @@
 import AipaCore
+import AVFoundation
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -60,26 +61,6 @@ struct TranscriptView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let action = store.transcriptCurrentAction, store.transcriptLiveRunning || liveSession.isRunning {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .tint(palette.working)
-                    Text(action)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(palette.working)
-                        .lineLimit(1)
-                    Spacer()
-                    Button("Detener") {
-                        Task { await store.stopSession(session.id) }
-                    }
-                    .font(.caption.bold())
-                    .foregroundStyle(palette.error)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(palette.elevated)
-            }
-
             if !liveSession.pendingInteractions.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 10) {
@@ -131,6 +112,16 @@ struct TranscriptView: View {
                         ForEach(store.transcript) { msg in
                             TranscriptBubble(message: msg, palette: palette)
                                 .id(msg.id)
+                        }
+
+                        if store.transcriptLiveRunning || liveSession.isRunning {
+                            TypingWorkingBubble(
+                                actionText: store.transcriptCurrentAction ?? "Trabajando...",
+                                palette: palette
+                            ) {
+                                Task { await store.stopSession(session.id) }
+                            }
+                            .id("transcript-working")
                         }
 
                         Color.clear
@@ -536,19 +527,39 @@ struct TranscriptView: View {
             selectedPhotoItems = []
         }
 
-        let maxBytes = 20 * 1024 * 1024
+        let maxBytes = 50 * 1024 * 1024
+        let compressThresholdBytes = 18 * 1024 * 1024
         for item in items {
             let isVideo = item.supportedContentTypes.contains { $0.conforms(to: .movie) || $0.conforms(to: .video) }
             if isVideo {
                 do {
                     if let picked = try await item.loadTransferable(type: PickedVideoFile.self) {
                         defer { try? FileManager.default.removeItem(at: picked.url) }
-                        let data = try Data(contentsOf: picked.url)
+                        var fileURL = picked.url
+                        var tempCompressedURL: URL?
+                        defer {
+                            if let tempCompressedURL {
+                                try? FileManager.default.removeItem(at: tempCompressedURL)
+                            }
+                        }
+                        var data = try Data(contentsOf: fileURL)
+                        if data.count > compressThresholdBytes {
+                            uploadStatusText = "Optimizando video..."
+                            if let compressed = await compressVideoIfNeeded(sourceURL: picked.url) {
+                                tempCompressedURL = compressed
+                                if let compressedData = try? Data(contentsOf: compressed),
+                                   compressedData.count < data.count {
+                                    fileURL = compressed
+                                    data = compressedData
+                                }
+                            }
+                            uploadStatusText = nil
+                        }
                         guard data.count <= maxBytes else {
-                            store.errorBanner = "El video supera el limite de 20 MB (\(data.count / (1024 * 1024)) MB)."
+                            store.errorBanner = "El video supera el limite de 50 MB (\(data.count / (1024 * 1024)) MB)."
                             continue
                         }
-                        let ext = picked.url.pathExtension.isEmpty ? "mp4" : picked.url.pathExtension.lowercased()
+                        let ext = fileURL.pathExtension.isEmpty ? "mp4" : fileURL.pathExtension.lowercased()
                         let mime = UTType(filenameExtension: ext)?.preferredMIMEType ?? "video/mp4"
                         pendingAttachments.append(
                             PendingAttachment(
@@ -587,6 +598,21 @@ struct TranscriptView: View {
                 }
             }
         }
+    }
+
+    private func compressVideoIfNeeded(sourceURL: URL) async -> URL? {
+        let asset = AVURLAsset(url: sourceURL)
+        guard let exporter = AVAssetExportSession(asset: asset, presetName: AVAssetExportPreset1280x720)
+            ?? AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetMediumQuality) else {
+            return nil
+        }
+        let outputURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aipa-compressed-\(UUID().uuidString).mp4")
+        exporter.outputURL = outputURL
+        exporter.outputFileType = .mp4
+        exporter.shouldOptimizeForNetworkUse = true
+        await exporter.export()
+        return exporter.status == .completed ? outputURL : nil
     }
 
     private func importFiles(_ result: Result<[URL], Error>) async {
@@ -633,6 +659,38 @@ private struct ScrollBottomObserver: ViewModifier {
             content.onChange(of: hasMessages, initial: true) { _, newValue in
                 showButton = newValue
             }
+        }
+    }
+}
+
+private struct TypingWorkingBubble: View {
+    let actionText: String
+    let palette: AipaPalette
+    let onStop: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 10) {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(palette.working)
+                Text(actionText)
+                    .font(.subheadline)
+                    .foregroundStyle(palette.textPrimary)
+                    .lineLimit(2)
+                Button(action: onStop) {
+                    Image(systemName: "stop.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(palette.error)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Detener tarea")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(palette.card, in: .rect(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(palette.working.opacity(0.45), lineWidth: 1))
+            Spacer(minLength: 44)
         }
     }
 }

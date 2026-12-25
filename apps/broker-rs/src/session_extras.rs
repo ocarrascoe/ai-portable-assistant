@@ -1012,7 +1012,7 @@ pub fn save_session_attachment(
     original_filename: &str,
     bytes: &[u8],
 ) -> Result<SavedAttachment, AgentError> {
-    const MAX_BYTES: usize = 20 * 1024 * 1024;
+    const MAX_BYTES: usize = 50 * 1024 * 1024;
     if bytes.is_empty() {
         return Err(AgentError::BadRequest("attachment is empty".to_string()));
     }
