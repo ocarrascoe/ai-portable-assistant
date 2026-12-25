@@ -620,8 +620,8 @@ private struct ScrollBottomObserver: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 18, *) {
             content.onScrollGeometryChange(for: Bool.self) { geo in
-                let distanceFromBottom = geo.contentSize.height - (geo.contentOffset.y + geo.containerSize.height)
-                return hasMessages && distanceFromBottom > 80
+                let distanceFromBottom = geo.contentSize.height - geo.visibleRect.maxY
+                return hasMessages && distanceFromBottom > 48
             } action: { _, shouldShow in
                 if showButton != shouldShow {
                     withAnimation(.easeInOut(duration: 0.16)) {
