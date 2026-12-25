@@ -40,6 +40,7 @@ struct TranscriptView: View {
     let session: AgentSession
 
     @State private var draft = ""
+    @FocusState private var isComposerFocused: Bool
     @State private var selectedModel: String = ""
     @State private var pendingAttachments: [PendingAttachment] = []
     @State private var selectedPhotoItems: [PhotosPickerItem] = []
@@ -311,7 +312,7 @@ struct TranscriptView: View {
                     ForEach(store.quickPrompts) { chip in
                         Button {
                             if chip.mode == .send {
-                                Task { await sendCombined(textOverride: chip.prompt) }
+                                Task { await sendCombined(textOverride: chip.prompt, clearDraft: false) }
                             } else {
                                 draft = draft.isEmpty ? chip.prompt : "\(draft)\n\(chip.prompt)"
                             }
@@ -374,6 +375,7 @@ struct TranscriptView: View {
 
                 TextField("Mensaje...", text: $draft, axis: .vertical)
                     .lineLimit(1...5)
+                    .focused($isComposerFocused)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 9)
                     .background(palette.elevated, in: .rect(cornerRadius: 16))
@@ -443,14 +445,17 @@ struct TranscriptView: View {
         !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty
     }
 
-    private func sendCombined(textOverride: String?) async {
+    private func sendCombined(textOverride: String?, clearDraft: Bool = true) async {
         guard let client = store.activeClient else { return }
         let epoch = store.profileEpoch
         let baseText = (textOverride ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !baseText.isEmpty || !pendingAttachments.isEmpty else { return }
 
         let attachmentsToUpload = pendingAttachments
-        if textOverride == nil { draft = "" }
+        if clearDraft {
+            draft = ""
+            isComposerFocused = false
+        }
         pendingAttachments = []
         isUploading = true
         defer {
@@ -508,8 +513,9 @@ struct TranscriptView: View {
                 if store.reviewVoiceBeforeSend {
                     draft = combined
                 } else {
-                    await sendCombined(textOverride: combined)
                     draft = ""
+                    isComposerFocused = false
+                    await sendCombined(textOverride: combined, clearDraft: true)
                 }
             } catch {
                 if store.profileEpoch == epoch { store.errorBanner = error.localizedDescription }

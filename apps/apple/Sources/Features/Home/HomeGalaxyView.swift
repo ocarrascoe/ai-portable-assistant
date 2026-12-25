@@ -7,6 +7,7 @@ struct HomeGalaxyView: View {
     let onOpenApprovals: () -> Void
 
     @State private var draftMessage = ""
+    @FocusState private var isDraftFocused: Bool
     @State private var showTranscript = false
     @State private var transcriptTarget: AgentSession?
     @State private var completionExpanded = false
@@ -473,6 +474,7 @@ struct HomeGalaxyView: View {
         HStack(spacing: 8) {
             TextField("Mensaje al ancla...", text: $draftMessage, axis: .vertical)
                 .lineLimit(1...4)
+                .focused($isDraftFocused)
                 .padding(.leading, 8)
                 .padding(.vertical, 6)
                 .foregroundStyle(palette.textPrimary)
@@ -503,6 +505,7 @@ struct HomeGalaxyView: View {
         let text = draftMessage.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         draftMessage = ""
+        isDraftFocused = false
         await store.sendMessage(to: anchor.id, text: text)
     }
 
