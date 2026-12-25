@@ -14,6 +14,25 @@ struct PendingAttachment: Identifiable, Sendable {
     let iconName: String
 }
 
+private struct PickedVideoFile: Transferable, Sendable {
+    let url: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(contentType: .movie) { movie in
+            SentTransferredFile(movie.url)
+        } importing: { received in
+            let ext = received.file.pathExtension.isEmpty ? "mp4" : received.file.pathExtension
+            let dest = FileManager.default.temporaryDirectory
+                .appendingPathComponent("aipa-picked-\(UUID().uuidString).\(ext)")
+            if FileManager.default.fileExists(atPath: dest.path) {
+                try FileManager.default.removeItem(at: dest)
+            }
+            try FileManager.default.copyItem(at: received.file, to: dest)
+            return Self(url: dest)
+        }
+    }
+}
+
 struct TranscriptView: View {
     @Bindable var store: AppStore
     var recorder: AudioRecorderService
@@ -28,7 +47,10 @@ struct TranscriptView: View {
     @State private var showFileImporter = false
     @State private var showQuickPromptEditor = false
     @State private var isUploading = false
+    @State private var isImportingMedia = false
+    @State private var uploadStatusText: String?
     @State private var displayedEpoch: UUID?
+    @State private var showJumpToBottom = false
 
     private var palette: AipaPalette { store.palette }
 
@@ -110,14 +132,43 @@ struct TranscriptView: View {
                             TranscriptBubble(message: msg, palette: palette)
                                 .id(msg.id)
                         }
+
+                        Color.clear
+                            .frame(height: 1)
+                            .id("transcript-bottom")
+                            .onAppear { showJumpToBottom = false }
+                            .onDisappear { showJumpToBottom = store.transcript.count > 3 }
                     }
                     .padding(12)
                 }
-                .onChange(of: store.transcript.last?.id) { _, lastId in
-                    guard let lastId else { return }
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        proxy.scrollTo(lastId, anchor: .bottom)
+                .defaultScrollAnchor(.bottom)
+                .overlay(alignment: .bottomTrailing) {
+                    if showJumpToBottom && !store.transcript.isEmpty {
+                        Button {
+                            withAnimation(.easeOut(duration: 0.25)) {
+                                proxy.scrollTo("transcript-bottom", anchor: .bottom)
+                            }
+                        } label: {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .font(.system(size: 32))
+                                .foregroundStyle(palette.accentPrimary)
+                                .background(palette.background.opacity(0.9), in: Circle())
+                                .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
+                        }
+                        .padding(.trailing, 14)
+                        .padding(.bottom, 12)
+                        .accessibilityLabel("Ir al final de la conversacion")
+                        .transition(.scale.combined(with: .opacity))
                     }
+                }
+                .onChange(of: store.transcript.last?.id) { _, lastId in
+                    guard lastId != nil else { return }
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        proxy.scrollTo("transcript-bottom", anchor: .bottom)
+                    }
+                }
+                .onAppear {
+                    proxy.scrollTo("transcript-bottom", anchor: .bottom)
                 }
             }
             .background(palette.background)
@@ -216,6 +267,37 @@ struct TranscriptView: View {
 
     private var composerArea: some View {
         VStack(spacing: 8) {
+            // Inline live feedback pill for recording, transcription, upload, or send
+            if recorder.isRecording || recorder.isTranscribing || isImportingMedia || isUploading || store.isBusy {
+                HStack(spacing: 8) {
+                    if recorder.isRecording {
+                        Circle()
+                            .fill(palette.listening)
+                            .frame(width: 8, height: 8)
+                        Text("Grabando audio...")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(palette.listening)
+                        if let startedAt = recorder.recordingStartedAt {
+                            Text(startedAt, style: .timer)
+                                .font(.caption.monospacedDigit().weight(.semibold))
+                                .foregroundStyle(palette.listening)
+                        }
+                    } else {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(palette.accentPrimary)
+                        Text(activeActivityLabel)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(palette.textPrimary)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(palette.elevated, in: Capsule())
+                .padding(.horizontal, 12)
+            }
+
             // Quick prompt chips
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
@@ -317,11 +399,18 @@ struct TranscriptView: View {
                 Button {
                     Task { await toggleVoiceAndSendWithAttachments() }
                 } label: {
-                    Image(systemName: recorder.isRecording ? "stop.circle.fill" : "mic.circle.fill")
-                        .font(.system(size: 30))
-                        .foregroundStyle(recorder.isRecording ? palette.listening : palette.textSecondary)
-                        .frame(width: 40, height: 40)
+                    if recorder.isTranscribing {
+                        ProgressView()
+                            .tint(palette.listening)
+                            .frame(width: 40, height: 40)
+                    } else {
+                        Image(systemName: recorder.isRecording ? "stop.circle.fill" : "mic.circle.fill")
+                            .font(.system(size: 30))
+                            .foregroundStyle(recorder.isRecording ? palette.listening : palette.textSecondary)
+                            .frame(width: 40, height: 40)
+                    }
                 }
+                .disabled(recorder.isTranscribing || isUploading)
                 .accessibilityLabel(recorder.isRecording ? "Detener grabacion y enviar" : "Grabar voz")
 
                 Button {
@@ -347,6 +436,14 @@ struct TranscriptView: View {
         .background(palette.card)
     }
 
+    private var activeActivityLabel: String {
+        if recorder.isTranscribing { return "Transcribiendo audio..." }
+        if isImportingMedia { return "Preparando adjunto..." }
+        if let uploadStatusText { return uploadStatusText }
+        if isUploading { return "Subiendo adjuntos..." }
+        return "Enviando mensaje..."
+    }
+
     private var canSend: Bool {
         !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty
     }
@@ -361,13 +458,17 @@ struct TranscriptView: View {
         if textOverride == nil { draft = "" }
         pendingAttachments = []
         isUploading = true
-        defer { isUploading = false }
+        defer {
+            isUploading = false
+            uploadStatusText = nil
+        }
 
         var lines: [String] = []
         if !baseText.isEmpty { lines.append(baseText) }
 
-        for item in attachmentsToUpload {
+        for (idx, item) in attachmentsToUpload.enumerated() {
             guard store.profileEpoch == epoch else { return }
+            uploadStatusText = "Subiendo \(item.filename) (\(idx + 1)/\(attachmentsToUpload.count))..."
             do {
                 let saved = try await client.uploadAttachment(
                     sessionId: session.id,
@@ -385,6 +486,7 @@ struct TranscriptView: View {
 
         let payload = lines.joined(separator: "\n")
         guard store.profileEpoch == epoch, !payload.isEmpty else { return }
+        uploadStatusText = "Enviando mensaje..."
         await store.sendMessage(
             to: session.id,
             text: payload,
@@ -423,23 +525,64 @@ struct TranscriptView: View {
     }
 
     private func importPhotoPickerItems(_ items: [PhotosPickerItem]) async {
+        guard !items.isEmpty else { return }
+        isImportingMedia = true
+        defer {
+            isImportingMedia = false
+            selectedPhotoItems = []
+        }
+
+        let maxBytes = 20 * 1024 * 1024
         for item in items {
             let isVideo = item.supportedContentTypes.contains { $0.conforms(to: .movie) || $0.conforms(to: .video) }
-            if let data = try? await item.loadTransferable(type: Data.self) {
-                let ext = isVideo ? "mp4" : "jpg"
-                let mime = isVideo ? "video/mp4" : "image/jpeg"
-                let icon = isVideo ? "video.fill" : "photo.fill"
-                pendingAttachments.append(
-                    PendingAttachment(
-                        filename: "media-\(Int(Date().timeIntervalSince1970))-\(pendingAttachments.count + 1).\(ext)",
-                        mimeType: mime,
-                        data: data,
-                        iconName: icon
-                    )
-                )
+            if isVideo {
+                do {
+                    if let picked = try await item.loadTransferable(type: PickedVideoFile.self) {
+                        defer { try? FileManager.default.removeItem(at: picked.url) }
+                        let data = try Data(contentsOf: picked.url)
+                        guard data.count <= maxBytes else {
+                            store.errorBanner = "El video supera el limite de 20 MB (\(data.count / (1024 * 1024)) MB)."
+                            continue
+                        }
+                        let ext = picked.url.pathExtension.isEmpty ? "mp4" : picked.url.pathExtension.lowercased()
+                        let mime = UTType(filenameExtension: ext)?.preferredMIMEType ?? "video/mp4"
+                        pendingAttachments.append(
+                            PendingAttachment(
+                                filename: "video-\(Int(Date().timeIntervalSince1970))-\(pendingAttachments.count + 1).\(ext)",
+                                mimeType: mime,
+                                data: data,
+                                iconName: "video.fill"
+                            )
+                        )
+                    } else {
+                        store.errorBanner = "No se pudo leer el video seleccionado."
+                    }
+                } catch {
+                    store.errorBanner = "Error cargando video: \(error.localizedDescription)"
+                }
+            } else {
+                do {
+                    if let data = try await item.loadTransferable(type: Data.self) {
+                        guard data.count <= maxBytes else {
+                            store.errorBanner = "La imagen supera el limite de 20 MB."
+                            continue
+                        }
+                        pendingAttachments.append(
+                            PendingAttachment(
+                                filename: "media-\(Int(Date().timeIntervalSince1970))-\(pendingAttachments.count + 1).jpg",
+                                mimeType: "image/jpeg",
+                                data: data,
+                                iconName: "photo.fill"
+                            )
+                        )
+                    } else {
+                        store.errorBanner = "No se pudo leer la imagen seleccionada."
+                    }
+                } catch {
+                    store.errorBanner = "Error cargando imagen: \(error.localizedDescription)"
+                }
             }
         }
-        selectedPhotoItems = []
     }
 
     private func importFiles(_ result: Result<[URL], Error>) async {
