@@ -118,7 +118,7 @@ struct TranscriptView: View {
 
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 10) {
                         if store.transcriptHasMore {
                             Button("Cargar mensajes anteriores") {
                                 Task { await store.loadOlderTranscript(sessionId: session.id) }
@@ -134,14 +134,13 @@ struct TranscriptView: View {
                         }
 
                         Color.clear
-                            .frame(height: 1)
+                            .frame(height: 4)
                             .id("transcript-bottom")
-                            .onAppear { showJumpToBottom = false }
-                            .onDisappear { showJumpToBottom = store.transcript.count > 3 }
                     }
                     .padding(12)
                 }
                 .defaultScrollAnchor(.bottom)
+                .modifier(ScrollBottomObserver(hasMessages: store.transcript.count > 3, showButton: $showJumpToBottom))
                 .overlay(alignment: .bottomTrailing) {
                     if showJumpToBottom && !store.transcript.isEmpty {
                         Button {
@@ -150,25 +149,30 @@ struct TranscriptView: View {
                             }
                         } label: {
                             Image(systemName: "arrow.down.circle.fill")
-                                .font(.system(size: 32))
+                                .font(.system(size: 34))
                                 .foregroundStyle(palette.accentPrimary)
-                                .background(palette.background.opacity(0.9), in: Circle())
+                                .background(palette.background.opacity(0.92), in: Circle())
                                 .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
+                                .frame(width: 44, height: 44)
                         }
-                        .padding(.trailing, 14)
-                        .padding(.bottom, 12)
+                        .padding(.trailing, 12)
+                        .padding(.bottom, 10)
                         .accessibilityLabel("Ir al final de la conversacion")
                         .transition(.scale.combined(with: .opacity))
                     }
                 }
                 .onChange(of: store.transcript.last?.id) { _, lastId in
                     guard lastId != nil else { return }
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        proxy.scrollTo("transcript-bottom", anchor: .bottom)
+                    DispatchQueue.main.async {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo("transcript-bottom", anchor: .bottom)
+                        }
                     }
                 }
                 .onAppear {
-                    proxy.scrollTo("transcript-bottom", anchor: .bottom)
+                    DispatchQueue.main.async {
+                        proxy.scrollTo("transcript-bottom", anchor: .bottom)
+                    }
                 }
             }
             .background(palette.background)
@@ -605,6 +609,30 @@ struct TranscriptView: View {
             }
         case .failure(let err):
             store.errorBanner = err.localizedDescription
+        }
+    }
+}
+
+private struct ScrollBottomObserver: ViewModifier {
+    let hasMessages: Bool
+    @Binding var showButton: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollGeometryChange(for: Bool.self) { geo in
+                let distanceFromBottom = geo.contentSize.height - (geo.contentOffset.y + geo.containerSize.height)
+                return hasMessages && distanceFromBottom > 80
+            } action: { _, shouldShow in
+                if showButton != shouldShow {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        showButton = shouldShow
+                    }
+                }
+            }
+        } else {
+            content.onChange(of: hasMessages, initial: true) { _, newValue in
+                showButton = newValue
+            }
         }
     }
 }
