@@ -1,0 +1,318 @@
+import AipaCore
+import Photos
+import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
+
+/// Compact attachment sheet showing the user's most recent photos and screenshots
+/// for one-tap attachment, plus quick actions for Gallery, Camera, and Files.
+struct RecentMediaAttachmentSheet: View {
+    let palette: AipaPalette
+    let onAttach: (PendingAttachment) -> Void
+    let onOpenGallery: () -> Void
+    let onOpenCamera: () -> Void
+    let onOpenFiles: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var authStatus: PHAuthorizationStatus = .notDetermined
+    @State private var assets: [PHAsset] = []
+    @State private var loadingAssetId: String?
+    @State private var errorMessage: String?
+
+    private let maxBytes = 50 * 1024 * 1024
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 16) {
+                recentStripSection
+
+                VStack(spacing: 10) {
+                    actionRow(
+                        title: "Galeria completa (fotos y videos)",
+                        icon: "photo.on.rectangle.angled",
+                        tint: palette.accentPrimary
+                    ) {
+                        dismiss()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                            onOpenGallery()
+                        }
+                    }
+
+                    #if canImport(UIKit)
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        actionRow(
+                            title: "Camara",
+                            icon: "camera.fill",
+                            tint: palette.accentWarm
+                        ) {
+                            dismiss()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                                onOpenCamera()
+                            }
+                        }
+                    }
+                    #endif
+
+                    actionRow(
+                        title: "Archivo o documento",
+                        icon: "doc.fill",
+                        tint: palette.textPrimary
+                    ) {
+                        dismiss()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                            onOpenFiles()
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.caption)
+                        .foregroundStyle(palette.error)
+                        .padding(.horizontal, 16)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 12)
+            .background(palette.background)
+            .navigationTitle("Adjuntar")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cerrar") { dismiss() }
+                }
+            }
+            .task {
+                await loadRecentAssets()
+            }
+        }
+        .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
+    }
+
+    @ViewBuilder
+    private var recentStripSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Recientes")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(palette.textSecondary)
+                .padding(.horizontal, 16)
+
+            if authStatus == .authorized || authStatus == .limited {
+                if assets.isEmpty {
+                    Text("No hay fotos recientes disponibles.")
+                        .font(.footnote)
+                        .foregroundStyle(palette.textSecondary)
+                        .padding(.horizontal, 16)
+                } else {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 10) {
+                            ForEach(assets, id: \.localIdentifier) { asset in
+                                RecentAssetThumbnailButton(
+                                    asset: asset,
+                                    isLoading: loadingAssetId == asset.localIdentifier,
+                                    palette: palette
+                                ) {
+                                    Task { await attachAsset(asset) }
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+                    .scrollIndicators(.hidden)
+                }
+            } else if authStatus == .notDetermined {
+                Button {
+                    Task { await requestAccessAndLoad() }
+                } label: {
+                    Label("Mostrar capturas y fotos recientes", systemImage: "photo.badge.plus")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(palette.accentPrimary, in: .rect(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 16)
+            } else {
+                Text("Permiso de galeria desactivado. Usa \"Galeria completa\" o activalo en Ajustes.")
+                    .font(.caption)
+                    .foregroundStyle(palette.textSecondary)
+                    .padding(.horizontal, 16)
+            }
+        }
+    }
+
+    private func actionRow(title: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 28)
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(palette.textPrimary)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.textSecondary)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 48)
+            .background(palette.card, in: .rect(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.border, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func loadRecentAssets() async {
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        authStatus = status
+        if status == .notDetermined {
+            let next = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+            authStatus = next
+        }
+        guard authStatus == .authorized || authStatus == .limited else { return }
+        fetchTopAssets()
+    }
+
+    private func requestAccessAndLoad() async {
+        let next = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        authStatus = next
+        guard authStatus == .authorized || authStatus == .limited else { return }
+        fetchTopAssets()
+    }
+
+    private func fetchTopAssets() {
+        let options = PHFetchOptions()
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        options.fetchLimit = 14
+        options.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
+        let result = PHAsset.fetchAssets(with: options)
+        var collected: [PHAsset] = []
+        collected.reserveCapacity(result.count)
+        result.enumerateObjects { asset, _, _ in
+            collected.append(asset)
+        }
+        assets = collected
+    }
+
+    private func attachAsset(_ asset: PHAsset) async {
+        loadingAssetId = asset.localIdentifier
+        errorMessage = nil
+        defer { loadingAssetId = nil }
+
+        let loaded = await loadImageData(for: asset)
+        guard let data = loaded else {
+            errorMessage = "No se pudo cargar la imagen seleccionada."
+            return
+        }
+        guard data.count <= maxBytes else {
+            errorMessage = "La imagen supera el limite de 50 MB."
+            return
+        }
+        let isScreenshot = asset.mediaSubtypes.contains(.photoScreenshot)
+        let prefix = isScreenshot ? "screenshot" : "photo"
+        let filename = "\(prefix)-\(Int(Date().timeIntervalSince1970)).jpg"
+        onAttach(
+            PendingAttachment(
+                filename: filename,
+                mimeType: "image/jpeg",
+                data: data,
+                iconName: isScreenshot ? "rectangle.dashed" : "photo.fill"
+            )
+        )
+        dismiss()
+    }
+
+    private func loadImageData(for asset: PHAsset) async -> Data? {
+        await withCheckedContinuation { continuation in
+            let options = PHImageRequestOptions()
+            options.isNetworkAccessAllowed = true
+            options.deliveryMode = .highQualityFormat
+            options.isSynchronous = false
+            PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, _, _, _ in
+                continuation.resume(returning: data)
+            }
+        }
+    }
+}
+
+private struct RecentAssetThumbnailButton: View {
+    let asset: PHAsset
+    let isLoading: Bool
+    let palette: AipaPalette
+    let onTap: () -> Void
+
+    #if canImport(UIKit)
+    @State private var thumbnail: UIImage?
+    #endif
+
+    var body: some View {
+        Button(action: onTap) {
+            ZStack {
+                #if canImport(UIKit)
+                if let thumbnail {
+                    Image(uiImage: thumbnail)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 94, height: 94)
+                        .clipped()
+                } else {
+                    palette.elevated
+                        .frame(width: 94, height: 94)
+                }
+                #else
+                palette.elevated
+                    .frame(width: 94, height: 94)
+                #endif
+
+                if isLoading {
+                    Color.black.opacity(0.45)
+                    ProgressView()
+                        .tint(.white)
+                }
+            }
+            .frame(width: 94, height: 94)
+            .clipShape(.rect(cornerRadius: 14))
+            .overlay(alignment: .bottomLeading) {
+                if asset.mediaSubtypes.contains(.photoScreenshot) {
+                    Text("Captura")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(.black.opacity(0.65), in: Capsule())
+                        .padding(5)
+                }
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(palette.border, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(isLoading)
+        .accessibilityLabel(asset.mediaSubtypes.contains(.photoScreenshot) ? "Adjuntar captura reciente" : "Adjuntar foto reciente")
+        .task(id: asset.localIdentifier) {
+            #if canImport(UIKit)
+            let options = PHImageRequestOptions()
+            options.isNetworkAccessAllowed = true
+            options.deliveryMode = .opportunistic
+            PHImageManager.default().requestImage(
+                for: asset,
+                targetSize: CGSize(width: 220, height: 220),
+                contentMode: .aspectFill,
+                options: options
+            ) { image, _ in
+                if let image {
+                    Task { @MainActor in self.thumbnail = image }
+                }
+            }
+            #endif
+        }
+    }
+}

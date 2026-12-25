@@ -44,6 +44,7 @@ struct TranscriptView: View {
     @State private var pendingAttachments: [PendingAttachment] = []
     @State private var selectedPhotoItems: [PhotosPickerItem] = []
     @State private var showPhotoPicker = false
+    @State private var showAttachSheet = false
     @State private var showCamera = false
     @State private var showFileImporter = false
     @State private var showQuickPromptEditor = false
@@ -258,6 +259,17 @@ struct TranscriptView: View {
         .sheet(isPresented: $showQuickPromptEditor) {
             QuickPromptEditorSheet(store: store)
         }
+        .sheet(isPresented: $showAttachSheet) {
+            RecentMediaAttachmentSheet(
+                palette: palette,
+                onAttach: { item in
+                    pendingAttachments.append(item)
+                },
+                onOpenGallery: { showPhotoPicker = true },
+                onOpenCamera: { showCamera = true },
+                onOpenFiles: { showFileImporter = true }
+            )
+        }
     }
 
     private var composerArea: some View {
@@ -350,20 +362,8 @@ struct TranscriptView: View {
             }
 
             HStack(spacing: 6) {
-                Menu {
-                    Button { showPhotoPicker = true } label: {
-                        Label("Galeria (fotos y videos)", systemImage: "photo.on.rectangle.angled")
-                    }
-                    #if canImport(UIKit)
-                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                        Button { showCamera = true } label: {
-                            Label("Camara", systemImage: "camera.fill")
-                        }
-                    }
-                    #endif
-                    Button { showFileImporter = true } label: {
-                        Label("Archivo o video", systemImage: "doc.fill")
-                    }
+                Button {
+                    showAttachSheet = true
                 } label: {
                     Image(systemName: "plus.circle.fill")
                         .font(.system(size: 28))
