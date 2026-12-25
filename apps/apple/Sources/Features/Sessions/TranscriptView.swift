@@ -702,11 +702,12 @@ private struct TranscriptBubble: View {
     var body: some View {
         HStack {
             if message.isUser { Spacer(minLength: 44) }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(message.content)
-                    .font(.subheadline)
-                    .foregroundStyle(message.isUser ? .black : palette.textPrimary)
-                    .textSelection(.enabled)
+            VStack(alignment: .leading, spacing: 5) {
+                MarkdownMessageView(
+                    markdown: message.content,
+                    isUser: message.isUser,
+                    palette: palette
+                )
                 if !message.timestamp.isEmpty {
                     Text(String(message.timestamp.prefix(16)).replacingOccurrences(of: "T", with: " "))
                         .font(.caption2)
