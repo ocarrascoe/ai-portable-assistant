@@ -55,6 +55,8 @@ targets:
             CFBundleURLSchemes:
               - aipa
         NSMicrophoneUsageDescription: "Permite grabar notas de voz para enviarlas a tus agentes."
+        UIBackgroundModes:
+          - audio
         NSCameraUsageDescription: "Permite capturar fotos para compartirlas con tus agentes."
         NSPhotoLibraryUsageDescription: "Permite adjuntar imagenes y videos desde tu galeria."
         NSFaceIDUsageDescription: "Protege la aprobacion remota de comandos y cambios con biometria."

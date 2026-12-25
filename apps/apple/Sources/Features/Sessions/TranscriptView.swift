@@ -332,6 +332,33 @@ struct TranscriptView: View {
             .scrollIndicators(.hidden)
 
             // Pending attachments preview strip
+            if let savedURL = recorder.lastSavedRecordingURL, !recorder.isRecording, !recorder.isTranscribing {
+                HStack {
+                    Button {
+                        Task { await transcribeSavedVoiceInChat(url: savedURL) }
+                    } label: {
+                        Label("Reintentar audio guardado", systemImage: "arrow.clockwise.circle.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(palette.accentWarm, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    Button {
+                        recorder.deleteSavedRecording(savedURL)
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.caption)
+                            .foregroundStyle(palette.textSecondary)
+                            .frame(width: 28, height: 28)
+                    }
+                    .accessibilityLabel("Descartar audio guardado")
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+            }
+
             if !pendingAttachments.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
@@ -434,7 +461,7 @@ struct TranscriptView: View {
     }
 
     private var activeActivityLabel: String {
-        if recorder.isTranscribing { return "Transcribiendo audio..." }
+        if recorder.isTranscribing { return recorder.transcriptionProgress ?? "Transcribiendo audio..." }
         if isImportingMedia { return "Preparando adjunto..." }
         if let uploadStatusText { return uploadStatusText }
         if isUploading { return "Subiendo adjuntos..." }
@@ -495,33 +522,44 @@ struct TranscriptView: View {
     }
 
     private func toggleVoiceAndSendWithAttachments() async {
-        guard let client = store.activeClient else { return }
-        let epoch = store.profileEpoch
         if recorder.isRecording {
             guard let url = recorder.stopRecordingURL() else { return }
-            defer { try? FileManager.default.removeItem(at: url) }
-            recorder.isTranscribing = true
-            defer { recorder.isTranscribing = false }
-            do {
-                let res = try await client.transcribeAudio(fileURL: url)
-                guard store.profileEpoch == epoch else { return }
-                let spoken = res.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                let combined = [draft.trimmingCharacters(in: .whitespacesAndNewlines), spoken]
-                    .filter { !$0.isEmpty }
-                    .joined(separator: " ")
-                guard !combined.isEmpty || !pendingAttachments.isEmpty else { return }
-                if store.reviewVoiceBeforeSend {
-                    draft = combined
-                } else {
-                    draft = ""
-                    isComposerFocused = false
-                    await sendCombined(textOverride: combined, clearDraft: true)
-                }
-            } catch {
-                if store.profileEpoch == epoch { store.errorBanner = error.localizedDescription }
-            }
+            await transcribeSavedVoiceInChat(url: url)
         } else {
             _ = await recorder.startRecording()
+        }
+    }
+
+    private func transcribeSavedVoiceInChat(url: URL) async {
+        guard let client = store.activeClient else { return }
+        let epoch = store.profileEpoch
+        recorder.setTranscribing(true, progress: "Preparando audio...")
+        defer { recorder.setTranscribing(false) }
+        do {
+            let spoken = try await AudioTranscriptionHelper.transcribeLongAudio(
+                fileURL: url,
+                client: client,
+                onProgress: { status in
+                    recorder.setTranscribing(true, progress: status)
+                }
+            )
+            guard store.profileEpoch == epoch else { return }
+            recorder.deleteSavedRecording(url)
+            let combined = [draft.trimmingCharacters(in: .whitespacesAndNewlines), spoken]
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+            guard !combined.isEmpty || !pendingAttachments.isEmpty else { return }
+            if store.reviewVoiceBeforeSend {
+                draft = combined
+            } else {
+                draft = ""
+                isComposerFocused = false
+                await sendCombined(textOverride: combined, clearDraft: true)
+            }
+        } catch {
+            if store.profileEpoch == epoch {
+                store.errorBanner = "Audio guardado para reintentar: \(error.localizedDescription)"
+            }
         }
     }
 

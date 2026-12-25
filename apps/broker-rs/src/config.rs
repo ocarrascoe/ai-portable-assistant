@@ -136,7 +136,7 @@ impl Default for BrokerConfig {
             whisper_model: PathBuf::from("models/ggml-base.bin"),
             ffmpeg_bin: PathBuf::from("ffmpeg"),
             audio_ffmpeg_timeout_ms: 30_000,
-            audio_whisper_timeout_ms: 60_000,
+            audio_whisper_timeout_ms: 300_000,
             state_dir: None,
             audit_log_path: PathBuf::from("audit.jsonl"),
             tls_cert_path: None,

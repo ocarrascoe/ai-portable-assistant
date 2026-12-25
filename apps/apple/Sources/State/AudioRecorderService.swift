@@ -1,13 +1,18 @@
 import AVFoundation
 import Foundation
 import Observation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 @Observable
 @MainActor
 public final class AudioRecorderService {
     public var isRecording = false
     public var isTranscribing = false
+    public var transcriptionProgress: String?
     public var recordingStartedAt: Date?
+    public var lastSavedRecordingURL: URL?
     public var errorText: String?
 
     @ObservationIgnored private var recorder: AVAudioRecorder?
@@ -29,7 +34,11 @@ public final class AudioRecorderService {
         }
         do {
             let audioSession = AVAudioSession.sharedInstance()
-            try audioSession.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+            try audioSession.setCategory(
+                .playAndRecord,
+                mode: .default,
+                options: [.defaultToSpeaker, .allowBluetoothHFP]
+            )
             try audioSession.setActive(true)
         } catch {
             errorText = error.localizedDescription
@@ -37,11 +46,12 @@ public final class AudioRecorderService {
         }
         #endif
 
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("aipa-voice-\(UUID().uuidString).m4a")
+        let url = makePersistentRecordingURL()
         let settings: [String: Any] = [
             AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
             AVSampleRateKey: 16_000,
             AVNumberOfChannelsKey: 1,
+            AVEncoderBitRateKey: 32_000,
             AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
         ]
         do {
@@ -55,6 +65,7 @@ public final class AudioRecorderService {
             currentURL = url
             recordingStartedAt = Date()
             isRecording = true
+            updateIdleTimer()
             return true
         } catch {
             errorText = error.localizedDescription
@@ -69,6 +80,10 @@ public final class AudioRecorderService {
         recordingStartedAt = nil
         let url = currentURL
         currentURL = nil
+        if let url {
+            lastSavedRecordingURL = url
+        }
+        updateIdleTimer()
         return url
     }
 
@@ -78,9 +93,38 @@ public final class AudioRecorderService {
         recorder = nil
         isRecording = false
         recordingStartedAt = nil
+        transcriptionProgress = nil
         if let url = currentURL {
             try? FileManager.default.removeItem(at: url)
             currentURL = nil
         }
+        updateIdleTimer()
+    }
+
+    public func setTranscribing(_ active: Bool, progress: String? = nil) {
+        isTranscribing = active
+        transcriptionProgress = active ? progress : nil
+        updateIdleTimer()
+    }
+
+    public func deleteSavedRecording(_ url: URL) {
+        try? FileManager.default.removeItem(at: url)
+        if lastSavedRecordingURL == url {
+            lastSavedRecordingURL = nil
+        }
+    }
+
+    private func updateIdleTimer() {
+        #if canImport(UIKit) && os(iOS)
+        UIApplication.shared.isIdleTimerDisabled = isRecording || isTranscribing
+        #endif
+    }
+
+    private func makePersistentRecordingURL() -> URL {
+        let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let dir = base.appendingPathComponent("aipa_pending_voice", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("aipa-voice-\(UUID().uuidString).m4a")
     }
 }

@@ -299,12 +299,13 @@ public struct AipaBrokerClient: Sendable {
         body.append(audioData)
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))
 
-        let req = authorizedRequest(
+        var req = authorizedRequest(
             url: url,
             method: "POST",
             contentType: "multipart/form-data; boundary=\(boundary)",
             body: body
         )
+        req.timeoutInterval = 300
         let respData = try await performRaw(req)
         return try decodeJSON(TranscribeResponse.self, from: respData)
     }

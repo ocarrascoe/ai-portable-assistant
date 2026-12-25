@@ -363,13 +363,25 @@ struct HomeGalaxyView: View {
                     HStack(spacing: 8) {
                         ProgressView()
                             .tint(palette.accentPrimary)
-                        Text("Procesando audio...")
+                        Text(recorder.transcriptionProgress ?? "Procesando audio...")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(palette.textSecondary)
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                     .background(palette.card.opacity(0.65), in: Capsule())
+                } else if let savedURL = recorder.lastSavedRecordingURL {
+                    Button {
+                        Task { await retrySavedVoice(url: savedURL) }
+                    } label: {
+                        Label("Reintentar audio guardado", systemImage: "arrow.clockwise.circle.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(palette.accentWarm, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
                 } else if let activeProfile = store.activeProfile {
                     HStack(spacing: 8) {
                         Text("\(activeProfile.profile.displayLabel) · \(activeProfile.agentProvider.capitalized)")
@@ -518,19 +530,29 @@ struct HomeGalaxyView: View {
     }
 
     private func finishVoiceCapture(sendImmediately: Bool) async {
-        guard let client = store.activeClient, let anchor = store.anchorSession else {
-            recorder.cancelRecording()
-            return
-        }
-        let epoch = store.profileEpoch
         guard let url = recorder.stopRecordingURL() else { return }
-        defer { try? FileManager.default.removeItem(at: url) }
-        recorder.isTranscribing = true
-        defer { recorder.isTranscribing = false }
+        await transcribeSavedVoice(url: url, sendImmediately: sendImmediately)
+    }
+
+    private func retrySavedVoice(url: URL) async {
+        await transcribeSavedVoice(url: url, sendImmediately: !store.reviewVoiceBeforeSend)
+    }
+
+    private func transcribeSavedVoice(url: URL, sendImmediately: Bool) async {
+        guard let client = store.activeClient, let anchor = store.anchorSession else { return }
+        let epoch = store.profileEpoch
+        recorder.setTranscribing(true, progress: "Preparando audio...")
+        defer { recorder.setTranscribing(false) }
         do {
-            let res = try await client.transcribeAudio(fileURL: url)
+            let text = try await AudioTranscriptionHelper.transcribeLongAudio(
+                fileURL: url,
+                client: client,
+                onProgress: { status in
+                    recorder.setTranscribing(true, progress: status)
+                }
+            )
             guard store.profileEpoch == epoch else { return }
-            let text = res.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            recorder.deleteSavedRecording(url)
             guard !text.isEmpty else { return }
             if sendImmediately {
                 await store.sendMessage(to: anchor.id, text: text)
@@ -538,7 +560,9 @@ struct HomeGalaxyView: View {
                 draftMessage = draftMessage.isEmpty ? text : "\(draftMessage) \(text)"
             }
         } catch {
-            if store.profileEpoch == epoch { store.errorBanner = error.localizedDescription }
+            if store.profileEpoch == epoch {
+                store.errorBanner = "Audio guardado para reintentar: \(error.localizedDescription)"
+            }
         }
     }
 }
