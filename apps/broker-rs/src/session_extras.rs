@@ -526,11 +526,17 @@ fn extract_latest_preview_from_log(
     let Ok(safe_id) = validate_single_segment_id(session_id, "session_id") else {
         return None;
     };
-    let log_path = brain_dir
+    let logs_dir = brain_dir
         .join(safe_id)
         .join(".system_generated")
-        .join("logs")
-        .join("transcript.jsonl");
+        .join("logs");
+    let full_log_path = logs_dir.join("transcript_full.jsonl");
+    let compact_log_path = logs_dir.join("transcript.jsonl");
+    let log_path = if full_log_path.is_file() {
+        full_log_path
+    } else {
+        compact_log_path
+    };
     let mut file = File::open(log_path).ok()?;
     let len = file.metadata().ok()?.len();
     const TAIL_BYTES: u64 = 64 * 1024;
@@ -662,11 +668,17 @@ fn extract_first_user_title_from_log(brain_dir: &Path, session_id: &str) -> Opti
     let Ok(safe_id) = validate_single_segment_id(session_id, "session_id") else {
         return None;
     };
-    let log_path = brain_dir
+    let logs_dir = brain_dir
         .join(safe_id)
         .join(".system_generated")
-        .join("logs")
-        .join("transcript.jsonl");
+        .join("logs");
+    let full_log_path = logs_dir.join("transcript_full.jsonl");
+    let compact_log_path = logs_dir.join("transcript.jsonl");
+    let log_path = if full_log_path.is_file() {
+        full_log_path
+    } else {
+        compact_log_path
+    };
     let raw = fs::read_to_string(log_path).ok()?;
     for line in raw.lines().take(12) {
         let Ok(entry) = serde_json::from_str::<Value>(line) else {
@@ -703,11 +715,17 @@ pub fn read_local_transcript_page(
     offset: usize,
 ) -> Result<Option<TranscriptPage>, AgentError> {
     let safe_id = validate_single_segment_id(session_id, "session_id")?;
-    let log_path = brain_dir
+    let logs_dir = brain_dir
         .join(safe_id)
         .join(".system_generated")
-        .join("logs")
-        .join("transcript.jsonl");
+        .join("logs");
+    let full_log_path = logs_dir.join("transcript_full.jsonl");
+    let compact_log_path = logs_dir.join("transcript.jsonl");
+    let log_path = if full_log_path.is_file() {
+        full_log_path
+    } else {
+        compact_log_path
+    };
 
     if !log_path.is_file() {
         return Ok(None);
