@@ -16,10 +16,13 @@ struct HomeGalaxyView: View {
     private var palette: AipaPalette { store.palette }
 
     private var remoteShortcutModule: NativeExtensionModule? {
-        guard store.activeProfile?.profile.isEnterpriseSafe != true, store.activeClient != nil else {
+        guard !store.homeShortcutModuleId.isEmpty, store.activeClient != nil else {
             return nil
         }
-        return ExtensionRegistry.modules.first { $0.id == "media-remote" }
+        let isEnterprise = store.activeProfile?.profile.isEnterpriseSafe == true
+        return ExtensionRegistry.modules.first { mod in
+            mod.id == store.homeShortcutModuleId && (!isEnterprise || mod.enterpriseSafe)
+        }
     }
 
     private var orderedSatellites: [AgentSession] {
@@ -131,7 +134,7 @@ struct HomeGalaxyView: View {
                         Button {
                             showQuickModule = remote
                         } label: {
-                            Image(systemName: "appletvremote.gen4")
+                            Image(systemName: remote.id == "media-remote" ? "appletvremote.gen4" : remote.icon)
                                 .foregroundStyle(palette.textSecondary)
                         }
                         .accessibilityLabel(remote.title)

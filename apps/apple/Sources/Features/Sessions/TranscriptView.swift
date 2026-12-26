@@ -184,6 +184,36 @@ struct TranscriptView: View {
                         }
                     }
                     Divider()
+                    let isAnchor = liveSession.id == store.anchorSession?.id
+                    Button {
+                        store.setAnchorSession(liveSession.id)
+                        store.showNotice("Ancla: \(liveSession.title)")
+                    } label: {
+                        Label(
+                            isAnchor ? "Ya es el ancla" : "Establecer como ancla",
+                            systemImage: "anchor.circle.fill"
+                        )
+                    }
+                    .disabled(isAnchor)
+                    Button {
+                        let epoch = store.profileEpoch
+                        guard let client = store.activeClient else { return }
+                        Task {
+                            do {
+                                try await client.patchAnnotations(sessionId: liveSession.id, pinned: !liveSession.pinned)
+                                guard store.profileEpoch == epoch else { return }
+                                await store.refreshSessionsOnly()
+                            } catch {
+                                if store.profileEpoch == epoch { store.errorBanner = error.localizedDescription }
+                            }
+                        }
+                    } label: {
+                        Label(
+                            liveSession.pinned ? "Quitar fijado" : "Fijar conversacion",
+                            systemImage: liveSession.pinned ? "pin.slash" : "pin.fill"
+                        )
+                    }
+                    Divider()
                     Button {
                         showQuickPromptEditor = true
                     } label: {

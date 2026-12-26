@@ -35,6 +35,7 @@ public final class AppStore {
     public var autoWeatherSummary: String?
     public var ttsEnabled: Bool = false
     public var reviewVoiceBeforeSend: Bool = false
+    public var homeShortcutModuleId: String = "media-remote"
     public var quickPrompts: [QuickPromptChip] = QuickPromptChip.defaults
 
     public var capabilities: CapabilitiesResponse?
@@ -86,6 +87,7 @@ public final class AppStore {
     static let themePreferenceKey = "aipa_native_theme_pref_v1"
     static let ttsKey = "aipa_native_tts_v1"
     static let reviewVoiceKey = "aipa_native_review_voice_v1"
+    static let homeShortcutKey = "aipa_native_home_shortcut_v1"
     static let quickPromptsKey = "aipa_native_quick_prompts_v1"
 
     public init() {
@@ -178,6 +180,7 @@ public final class AppStore {
         }
         ttsEnabled = defaults.bool(forKey: Self.ttsKey)
         reviewVoiceBeforeSend = defaults.bool(forKey: Self.reviewVoiceKey)
+        homeShortcutModuleId = defaults.string(forKey: Self.homeShortcutKey) ?? "media-remote"
         loadProfileQuickPrompts()
         if activeProfile == nil {
             showOnboarding = true

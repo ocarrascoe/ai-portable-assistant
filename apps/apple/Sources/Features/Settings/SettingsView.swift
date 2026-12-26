@@ -47,6 +47,38 @@ struct SettingsView: View {
                     }
                 }
 
+                Section("Inicio y ancla") {
+                    if !store.primarySessions.isEmpty {
+                        Picker("Conversacion ancla", selection: Binding(
+                            get: { store.anchorSession?.id ?? "" },
+                            set: { newId in
+                                if !newId.isEmpty {
+                                    store.setAnchorSession(newId)
+                                    if let title = store.sessions.first(where: { $0.id == newId })?.title {
+                                        store.showNotice("Ancla: \(title)")
+                                    }
+                                }
+                            }
+                        )) {
+                            ForEach(store.primarySessions) { session in
+                                Text(session.title).tag(session.id)
+                            }
+                        }
+                    }
+
+                    let isEnterprise = store.activeProfile?.profile.isEnterpriseSafe == true
+                    let availableShortcuts = ExtensionRegistry.modules.filter { !isEnterprise || $0.enterpriseSafe }
+                    Picker("Acceso directo superior", selection: Binding(
+                        get: { store.homeShortcutModuleId },
+                        set: { store.setHomeShortcutModuleId($0) }
+                    )) {
+                        Text("Ninguno").tag("")
+                        ForEach(availableShortcuts) { mod in
+                            Text(mod.title).tag(mod.id)
+                        }
+                    }
+                }
+
                 Section("Tema visual") {
                     Picker("Ambiente", selection: Binding(
                         get: { store.themePreference },

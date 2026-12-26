@@ -58,6 +58,11 @@ extension AppStore {
         defaults.set(enabled, forKey: Self.reviewVoiceKey)
     }
 
+    public func setHomeShortcutModuleId(_ id: String) {
+        homeShortcutModuleId = id
+        defaults.set(id, forKey: Self.homeShortcutKey)
+    }
+
     public func saveQuickPrompts(_ next: [QuickPromptChip]) {
         guard let profile = activeProfile else { return }
         quickPrompts = next
