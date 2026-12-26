@@ -70,6 +70,16 @@ iPhone / iPad / Apple Watch (AIPA App)
 
 ## Workstation Prerequisites Checklist
 
+> **Always-on requirement**: Because the broker (`aipa-broker`) runs locally on your workstation (zero third-party relay for your code), **that computer must stay powered on** while you use the mobile app. **Tailscale** provides the private HTTPS tunnel, and **ntfy** delivers push alerts to your phone.
+
+**Included out of the box in `apps/apple/` (native Swift 6 / SwiftUI)**:
+- Native **SF Symbols** icons, 4 ambient wallpapers (auto hour/weather), Markdown renderer with code copy.
+- **Notifications & badges**: broker-synced unread chats (`UnreadSessionTracker`), **Chats** tab badge, **Home** anchor badge, and iOS app icon badge (`syncAppIconBadge`).
+- **Morning Briefing** (`MorningBriefingView`) with voice summary across all projects.
+- **Reusable Face ID / passcode gate** (`BiometricGateView`) for private modules.
+- **Projects**: grouped task cards, iPad Kanban, full-swipe dispatch to chat, custom prompt notes, and live working spinner.
+- **Long voice capture**: screen-awake recording, 90s chunked transcription, and retry storage.
+
 Install these prerequisites before (or during) guided setup:
 
 | Component | macOS | Windows | Purpose |

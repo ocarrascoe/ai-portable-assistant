@@ -135,6 +135,26 @@ struct OnboardingConnectStep: View {
             Text("Pega el URI aipa://pair de tu Mac o introduce URL HTTPS y token manualmente.")
                 .font(.subheadline)
                 .foregroundStyle(palette.textSecondary)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Requisitos previos", systemImage: "checklist")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(palette.accentPrimary)
+                Text("1. Un ordenador encendido ejecutando el broker local (aipa-broker).")
+                    .font(.caption)
+                    .foregroundStyle(palette.textSecondary)
+                Text("2. Tailscale activo en ordenador y movil para conexion privada HTTPS.")
+                    .font(.caption)
+                    .foregroundStyle(palette.textSecondary)
+                Text("3. App ntfy en tu iPhone suscrita a tu topic para avisos push.")
+                    .font(.caption)
+                    .foregroundStyle(palette.textSecondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(palette.card, in: .rect(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.border, lineWidth: 1))
+
             Text("Otra conexion necesita broker, puerto, credenciales, cuentas y workspaces separados. La configuracion actual no comprueba todos estos recursos ni separa automaticamente el bridge.")
                 .font(.caption)
                 .foregroundStyle(palette.textSecondary)
