@@ -42,12 +42,22 @@ struct ProjectsView: View {
         }
     }
 
+    private var groupedSections: [(project: String, items: [TrackerItem])] {
+        let grouped = Dictionary(grouping: filteredItems, by: \.projectGroup)
+        return grouped.keys.sorted().map { key in
+            (project: key, items: grouped[key] ?? [])
+        }
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 filtersHeader
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 12)
                     .background(palette.background)
+
+                Divider()
+                    .overlay(palette.border.opacity(0.6))
 
                 if sizeClass == .regular && kanbanMode {
                     kanbanBoard
@@ -74,6 +84,7 @@ struct ProjectsView: View {
                     } label: {
                         Image(systemName: "arrow.clockwise")
                     }
+                    .accessibilityLabel("Actualizar tareas")
                 }
             }
             .sheet(item: $selectedItem) { item in
@@ -83,7 +94,7 @@ struct ProjectsView: View {
     }
 
     private var filtersHeader: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     let totalOpen = store.trackerItems.filter { $0.bucket != .done }.count
@@ -92,7 +103,7 @@ struct ProjectsView: View {
                         projectChip(id: group.name, title: "\(group.name) (\(group.openCount))")
                     }
                 }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 16)
             }
             .scrollIndicators(.hidden)
 
@@ -102,7 +113,7 @@ struct ProjectsView: View {
                 }
             }
             .pickerStyle(.segmented)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
         }
     }
 
@@ -124,43 +135,90 @@ struct ProjectsView: View {
 
     private var taskList: some View {
         List {
-            ForEach(filteredItems) { item in
-                Button {
-                    selectedItem = item
-                } label: {
-                    trackerRow(item)
-                }
-                .listRowBackground(palette.card)
-                .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                    Button {
-                        Task { await store.transitionTrackerItem(item.id, status: "Done") }
-                    } label: {
-                        Label("Completar", systemImage: "checkmark.circle.fill")
+            ForEach(groupedSections, id: \.project) { section in
+                Section {
+                    ForEach(section.items) { item in
+                        taskCardRow(item)
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                Button {
+                                    Task { await store.transitionTrackerItem(item.id, status: "Done") }
+                                } label: {
+                                    Label("Marcar hecha", systemImage: "checkmark.circle.fill")
+                                }
+                                .tint(palette.speaking)
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) {
+                                    Task { await store.transitionTrackerItem(item.id, status: "Closed") }
+                                } label: {
+                                    Label("Archivar", systemImage: "archivebox.fill")
+                                }
+                                Button {
+                                    Task { await store.dispatchTrackerItem(item.id) }
+                                } label: {
+                                    Label("Al chat", systemImage: "paperplane.fill")
+                                }
+                                .tint(palette.accentPrimary)
+                                Button {
+                                    Task { await sendTestsForTask(item) }
+                                } label: {
+                                    Label("Tests", systemImage: "testtube.2")
+                                }
+                                .tint(palette.accentWarm)
+                            }
+                            .contextMenu {
+                                Button {
+                                    Task { await store.dispatchTrackerItem(item.id) }
+                                } label: {
+                                    Label("Enviar a chat para trabajar", systemImage: "paperplane.fill")
+                                }
+                                Button {
+                                    Task { await sendTestsForTask(item) }
+                                } label: {
+                                    Label("Pedir tests en el chat", systemImage: "testtube.2")
+                                }
+                                Divider()
+                                Button {
+                                    Task { await store.transitionTrackerItem(item.id, status: "In Progress") }
+                                } label: {
+                                    Label("Mover a En curso", systemImage: "play.circle.fill")
+                                }
+                                Button {
+                                    Task { await store.transitionTrackerItem(item.id, status: "Done") }
+                                } label: {
+                                    Label("Marcar hecha", systemImage: "checkmark.circle.fill")
+                                }
+                                Divider()
+                                Button(role: .destructive) {
+                                    Task { await store.transitionTrackerItem(item.id, status: "Closed") }
+                                } label: {
+                                    Label("Archivar tarea", systemImage: "archivebox.fill")
+                                }
+                            }
                     }
-                    .tint(palette.speaking)
-                }
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button(role: .destructive) {
-                        Task { await store.transitionTrackerItem(item.id, status: "Closed") }
-                    } label: {
-                        Label("Cerrar", systemImage: "archivebox.fill")
+                } header: {
+                    if selectedProject == "ALL" || groupedSections.count > 1 {
+                        HStack {
+                            Text(section.project)
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(palette.textSecondary)
+                                .textCase(nil)
+                            Spacer()
+                            Text("\(section.items.count) tarea(s)")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(palette.textSecondary.opacity(0.8))
+                                .textCase(nil)
+                        }
+                        .padding(.top, 6)
+                        .padding(.bottom, 2)
                     }
-                    Button {
-                        Task { await store.dispatchTrackerItem(item.id) }
-                    } label: {
-                        Label("Enviar", systemImage: "paperplane.fill")
-                    }
-                    .tint(palette.accentPrimary)
-                    Button {
-                        Task { await sendTestsForTask(item) }
-                    } label: {
-                        Label("Tests", systemImage: "testtube.2")
-                    }
-                    .tint(palette.accentWarm)
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .refreshable { await store.refreshAll() }
         .overlay {
@@ -174,6 +232,22 @@ struct ProjectsView: View {
         }
     }
 
+    private func taskCardRow(_ item: TrackerItem) -> some View {
+        Button {
+            selectedItem = item
+        } label: {
+            trackerRow(item)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(palette.card, in: .rect(cornerRadius: 16))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16)
+                        .stroke(palette.border.opacity(0.75), lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
     private var kanbanBoard: some View {
         let byProject = store.trackerItems.filter { selectedProject == "ALL" || $0.projectGroup == selectedProject }
         let cols: [(title: String, items: [TrackerItem], color: Color)] = [
@@ -183,22 +257,18 @@ struct ProjectsView: View {
         ]
         return HStack(alignment: .top, spacing: 12) {
             ForEach(cols, id: \.title) { col in
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text(col.title).font(.headline).foregroundStyle(col.color)
                         Spacer()
-                        Text(col.items.count, format: .number).font(.caption.bold()).foregroundStyle(palette.textSecondary)
+                        Text(col.items.count, format: .number)
+                            .font(.caption.bold())
+                            .foregroundStyle(palette.textSecondary)
                     }
                     ScrollView {
-                        LazyVStack(spacing: 8) {
+                        LazyVStack(spacing: 10) {
                             ForEach(col.items) { item in
-                                Button {
-                                    selectedItem = item
-                                } label: {
-                                    trackerRow(item)
-                                        .aipaCard(palette: palette)
-                                }
-                                .buttonStyle(.plain)
+                                taskCardRow(item)
                             }
                         }
                     }
@@ -209,26 +279,59 @@ struct ProjectsView: View {
         .padding(14)
     }
 
+    private func statusColor(for item: TrackerItem) -> Color {
+        switch item.bucket {
+        case .pending: palette.accentPrimary
+        case .inProgress: palette.working
+        case .done: palette.speaking
+        }
+    }
+
+    private func statusLabel(for item: TrackerItem) -> String {
+        switch item.bucket {
+        case .pending: "Por hacer"
+        case .inProgress: "En curso"
+        case .done: "Hecha"
+        }
+    }
+
     private func trackerRow(_ item: TrackerItem) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        let badgeColor = statusColor(for: item)
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
+                Circle()
+                    .fill(badgeColor)
+                    .frame(width: 8, height: 8)
+
                 Text(item.key)
                     .font(.caption.monospaced().bold())
                     .foregroundStyle(palette.accentPrimary)
+
                 Spacer()
-                Text(item.status)
+
+                Text(statusLabel(for: item))
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(palette.textSecondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(palette.elevated, in: Capsule())
+                    .foregroundStyle(badgeColor)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(badgeColor.opacity(0.14), in: Capsule())
             }
+
             Text(item.summary)
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(palette.textPrimary)
-                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .lineLimit(3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let desc = item.description, !desc.isEmpty {
+                Text(desc)
+                    .font(.caption)
+                    .foregroundStyle(palette.textSecondary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        .padding(.vertical, 3)
     }
 
     private func sendTestsForTask(_ item: TrackerItem) async {
@@ -247,66 +350,141 @@ private struct TrackerDetailSheet: View {
 
     private var palette: AipaPalette { store.palette }
 
+    private var targetChatName: String {
+        store.selectedSession?.title ?? store.anchorSession?.title ?? "chat activo"
+    }
+
+    private var bucketColor: Color {
+        switch item.bucket {
+        case .pending: palette.accentPrimary
+        case .inProgress: palette.working
+        case .done: palette.speaking
+        }
+    }
+
+    private var bucketText: String {
+        switch item.bucket {
+        case .pending: "Por hacer"
+        case .inProgress: "En curso"
+        case .done: "Hecha"
+        }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        Text(item.key)
-                            .font(.headline.monospaced())
-                            .foregroundStyle(palette.accentPrimary)
-                        Spacer()
-                        Text(item.status)
-                            .font(.caption.bold())
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(palette.elevated, in: Capsule())
-                    }
-                    Text(item.summary)
-                        .font(.title3.bold())
-                        .foregroundStyle(palette.textPrimary)
+                VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text(item.key)
+                                .font(.headline.monospaced())
+                                .foregroundStyle(palette.accentPrimary)
+                            Spacer()
+                            Text(bucketText)
+                                .font(.caption.bold())
+                                .foregroundStyle(bucketColor)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(bucketColor.opacity(0.14), in: Capsule())
+                        }
+                        Text(item.summary)
+                            .font(.title3.bold())
+                            .foregroundStyle(palette.textPrimary)
 
-                    if let desc = item.description, !desc.isEmpty {
-                        Text(desc)
-                            .font(.subheadline)
+                        if let desc = item.description, !desc.isEmpty {
+                            Text(desc)
+                                .font(.subheadline)
+                                .foregroundStyle(palette.textSecondary)
+                                .textSelection(.enabled)
+                                .padding(.top, 2)
+                        }
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(palette.card, in: .rect(cornerRadius: 16))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16)
+                            .stroke(palette.border.opacity(0.75), lineWidth: 1)
+                    )
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Trabajar con el asistente")
+                            .font(.caption.weight(.bold))
                             .foregroundStyle(palette.textSecondary)
-                            .textSelection(.enabled)
-                    }
+                            .padding(.horizontal, 4)
 
-                    VStack(spacing: 10) {
                         Button {
                             Task {
                                 await store.dispatchTrackerItem(item.id)
                                 dismiss()
                             }
                         } label: {
-                            Label("Despachar al agente activo", systemImage: "paperplane.fill")
-                                .frame(maxWidth: .infinity, minHeight: 44)
+                            HStack(spacing: 10) {
+                                Image(systemName: "paperplane.fill")
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("Enviar al chat para empezar")
+                                        .font(.subheadline.weight(.semibold))
+                                    Text("Destino: \(targetChatName)")
+                                        .font(.caption2)
+                                        .opacity(0.8)
+                                }
+                                Spacer()
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, minHeight: 50)
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(palette.accentPrimary)
                         .foregroundStyle(.black)
 
+                        Button {
+                            Task {
+                                if let target = store.selectedSession ?? store.anchorSession {
+                                    await store.dispatchTrackerItem(item.id, sessionId: target.id, action: .tests)
+                                }
+                                dismiss()
+                            }
+                        } label: {
+                            Label("Pedir que corra tests en el chat", systemImage: "testtube.2")
+                                .font(.subheadline.weight(.medium))
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(palette.accentWarm)
+                    }
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Cambiar estado")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(palette.textSecondary)
+                            .padding(.horizontal, 4)
+
                         HStack(spacing: 10) {
-                            Button("En curso") {
+                            Button {
                                 Task {
                                     await store.transitionTrackerItem(item.id, status: "In Progress")
                                     dismiss()
                                 }
+                            } label: {
+                                Label("En curso", systemImage: "play.circle.fill")
+                                    .frame(maxWidth: .infinity, minHeight: 44)
                             }
                             .buttonStyle(.bordered)
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .tint(palette.working)
 
-                            Button("Completar") {
+                            Button {
                                 Task {
                                     await store.transitionTrackerItem(item.id, status: "Done")
                                     dismiss()
                                 }
+                            } label: {
+                                Label("Marcar hecha", systemImage: "checkmark.circle.fill")
+                                    .frame(maxWidth: .infinity, minHeight: 44)
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(palette.speaking)
                             .foregroundStyle(.black)
-                            .frame(maxWidth: .infinity, minHeight: 44)
                         }
 
                         Button(role: .destructive) {
@@ -315,7 +493,7 @@ private struct TrackerDetailSheet: View {
                                 dismiss()
                             }
                         } label: {
-                            Label("Cerrar / Descartar", systemImage: "archivebox.fill")
+                            Label("Archivar tarea", systemImage: "archivebox.fill")
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }
                         .buttonStyle(.bordered)
