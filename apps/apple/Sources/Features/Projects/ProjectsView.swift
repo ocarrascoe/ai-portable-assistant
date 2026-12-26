@@ -8,6 +8,7 @@ struct ProjectsView: View {
     @State private var selectedProject: String = "ALL"
     @State private var statusFilter: TaskFilter = .pending
     @State private var kanbanMode = false
+    @State private var didInitKanban = false
     @State private var selectedItem: TrackerItem?
 
     private var palette: AipaPalette { store.palette }
@@ -90,6 +91,19 @@ struct ProjectsView: View {
             .sheet(item: $selectedItem) { item in
                 TrackerDetailSheet(store: store, item: item)
             }
+            .onAppear {
+                if !didInitKanban {
+                    didInitKanban = true
+                    if sizeClass == .regular {
+                        kanbanMode = true
+                    }
+                }
+            }
+            .onChange(of: sizeClass) { _, newClass in
+                if newClass == .regular {
+                    kanbanMode = true
+                }
+            }
         }
     }
 
@@ -107,13 +121,15 @@ struct ProjectsView: View {
             }
             .scrollIndicators(.hidden)
 
-            Picker("Estado", selection: $statusFilter) {
-                ForEach(TaskFilter.allCases) { f in
-                    Text(f.rawValue).tag(f)
+            if !(sizeClass == .regular && kanbanMode) {
+                Picker("Estado", selection: $statusFilter) {
+                    ForEach(TaskFilter.allCases) { f in
+                        Text(f.rawValue).tag(f)
+                    }
                 }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
             }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 16)
         }
     }
 
@@ -144,6 +160,12 @@ struct ProjectsView: View {
                             .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
                             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                                 Button {
+                                    Task { await store.dispatchTrackerItem(item.id) }
+                                } label: {
+                                    Label("Al chat", systemImage: "paperplane.fill")
+                                }
+                                .tint(palette.accentPrimary)
+                                Button {
                                     Task { await store.transitionTrackerItem(item.id, status: "Done") }
                                 } label: {
                                     Label("Marcar hecha", systemImage: "checkmark.circle.fill")
@@ -156,12 +178,6 @@ struct ProjectsView: View {
                                 } label: {
                                     Label("Archivar", systemImage: "archivebox.fill")
                                 }
-                                Button {
-                                    Task { await store.dispatchTrackerItem(item.id) }
-                                } label: {
-                                    Label("Al chat", systemImage: "paperplane.fill")
-                                }
-                                .tint(palette.accentPrimary)
                                 Button {
                                     Task { await sendTestsForTask(item) }
                                 } label: {
@@ -269,6 +285,46 @@ struct ProjectsView: View {
                         LazyVStack(spacing: 10) {
                             ForEach(col.items) { item in
                                 taskCardRow(item)
+                                    .contextMenu {
+                                        Button {
+                                            Task { await store.dispatchTrackerItem(item.id) }
+                                        } label: {
+                                            Label("Enviar a chat para trabajar", systemImage: "paperplane.fill")
+                                        }
+                                        Button {
+                                            Task { await sendTestsForTask(item) }
+                                        } label: {
+                                            Label("Pedir tests en el chat", systemImage: "testtube.2")
+                                        }
+                                        Divider()
+                                        if item.bucket != .pending {
+                                            Button {
+                                                Task { await store.transitionTrackerItem(item.id, status: "Todo") }
+                                            } label: {
+                                                Label("Mover a Por hacer", systemImage: "circle")
+                                            }
+                                        }
+                                        if item.bucket != .inProgress {
+                                            Button {
+                                                Task { await store.transitionTrackerItem(item.id, status: "In Progress") }
+                                            } label: {
+                                                Label("Mover a En curso", systemImage: "play.circle.fill")
+                                            }
+                                        }
+                                        if item.bucket != .done {
+                                            Button {
+                                                Task { await store.transitionTrackerItem(item.id, status: "Done") }
+                                            } label: {
+                                                Label("Marcar hecha", systemImage: "checkmark.circle.fill")
+                                            }
+                                        }
+                                        Divider()
+                                        Button(role: .destructive) {
+                                            Task { await store.transitionTrackerItem(item.id, status: "Closed") }
+                                        } label: {
+                                            Label("Archivar tarea", systemImage: "archivebox.fill")
+                                        }
+                                    }
                             }
                         }
                     }

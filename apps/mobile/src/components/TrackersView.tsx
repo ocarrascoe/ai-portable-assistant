@@ -1,5 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import type { TrackerItem } from '../api/aipaClient';
 import type { AppTheme } from '../theme/themes';
 import { RefreshIcon } from './icons';
@@ -59,9 +67,13 @@ export const TrackersView: React.FC<TrackersViewProps> = ({
   onDiscardItem,
   onRunTaskAction,
 }) => {
+  const { width } = useWindowDimensions();
+  const isWide = width >= 768;
   const [projectFilter, setProjectFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<StatusBucket>('active');
+  const [kanbanEnabled, setKanbanEnabled] = useState<boolean>(true);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const showKanban = isWide && kanbanEnabled;
 
   const projects = useMemo(
     () => Array.from(new Set(items.map(inferProjectGroup))).sort(),
@@ -129,20 +141,35 @@ export const TrackersView: React.FC<TrackersViewProps> = ({
         <Text style={[styles.sectionTitle, { color: theme.colors.textPrimary }]} numberOfLines={1}>
           Proyectos y tareas
         </Text>
-        {onRefresh ? (
-          <Pressable
-            onPress={onRefresh}
-            style={[
-              styles.refreshBtn,
-              { backgroundColor: theme.colors.bgCard, borderColor: theme.colors.borderSubtle },
-            ]}
-          >
-            <RefreshIcon size={13} color={theme.colors.accentPrimary} />
-            <Text style={[styles.refreshText, { color: theme.colors.accentPrimary }]}>
-              Actualizar
-            </Text>
-          </Pressable>
-        ) : null}
+        <View style={styles.headerActions}>
+          {isWide ? (
+            <Pressable
+              onPress={() => setKanbanEnabled((prev) => !prev)}
+              style={[
+                styles.refreshBtn,
+                { backgroundColor: theme.colors.bgCard, borderColor: theme.colors.borderSubtle },
+              ]}
+            >
+              <Text style={[styles.refreshText, { color: theme.colors.accentPrimary }]}>
+                {showKanban ? 'Lista' : 'Tablero'}
+              </Text>
+            </Pressable>
+          ) : null}
+          {onRefresh ? (
+            <Pressable
+              onPress={onRefresh}
+              style={[
+                styles.refreshBtn,
+                { backgroundColor: theme.colors.bgCard, borderColor: theme.colors.borderSubtle },
+              ]}
+            >
+              <RefreshIcon size={13} color={theme.colors.accentPrimary} />
+              <Text style={[styles.refreshText, { color: theme.colors.accentPrimary }]}>
+                Actualizar
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
       </View>
 
       {projects.length > 0 ? (
@@ -175,43 +202,160 @@ export const TrackersView: React.FC<TrackersViewProps> = ({
         </ScrollView>
       ) : null}
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
-        {(
-          [
-            ['active', `Por hacer (${counts.active})`],
-            ['in_progress', `En curso (${counts.inProgress})`],
-            ['pending', `Pendientes (${counts.pending})`],
-            ['done', `Hechas (${counts.done})`],
-            ['all', `Todas (${counts.all})`],
-          ] as Array<[StatusBucket, string]>
-        ).map(([key, label]) => {
-          const active = statusFilter === key;
-          return (
-            <Pressable
-              key={key}
-              onPress={() => setStatusFilter(key)}
-              style={[
-                styles.chip,
-                {
-                  backgroundColor: active ? theme.colors.accentWarmSoft : theme.colors.bgCard,
-                  borderColor: active ? theme.colors.accentWarmBorder : theme.colors.borderSubtle,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.chipText,
-                  { color: active ? theme.colors.accentWarm : theme.colors.textSecondary },
-                ]}
-              >
-                {label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+      {showKanban ? (
+        <View style={styles.kanbanRow}>
+          {(
+            [
+              {
+                title: 'Pendientes',
+                color: theme.colors.accentPrimary,
+                items: projectItems.filter((item) => classifyStatus(item.status) === 'pending'),
+              },
+              {
+                title: 'En curso',
+                color: theme.colors.accentWarm,
+                items: projectItems.filter((item) => classifyStatus(item.status) === 'in_progress'),
+              },
+              {
+                title: 'Hechas',
+                color: theme.planet.speakingColor,
+                items: projectItems.filter((item) => classifyStatus(item.status) === 'done'),
+              },
+            ] as const
+          ).map((col) => (
+            <View key={col.title} style={styles.kanbanCol}>
+              <View style={styles.rowBetween}>
+                <Text style={[styles.kanbanTitle, { color: col.color }]}>{col.title}</Text>
+                <Text style={[styles.statusText, { color: theme.colors.textSecondary }]}>
+                  {col.items.length}
+                </Text>
+              </View>
+              {col.items.length === 0 ? (
+                <View
+                  style={[
+                    styles.card,
+                    { backgroundColor: theme.colors.bgCard, borderColor: theme.colors.borderSubtle },
+                  ]}
+                >
+                  <Text style={[styles.mutedText, { color: theme.colors.textSecondary }]}>
+                    Sin tareas
+                  </Text>
+                </View>
+              ) : (
+                col.items.map((item) => {
+                  const isDone = classifyStatus(item.status) === 'done';
+                  return (
+                    <View
+                      key={item.id}
+                      style={[
+                        styles.card,
+                        {
+                          backgroundColor: theme.colors.bgCard,
+                          borderColor: theme.colors.borderSubtle,
+                        },
+                      ]}
+                    >
+                      <View style={styles.rowBetween}>
+                        <Text style={[styles.keyText, { color: theme.colors.accentPrimary }]}>
+                          {item.key}
+                        </Text>
+                        <Text style={[styles.statusText, { color: theme.colors.textSecondary }]}>
+                          {item.priority}
+                        </Text>
+                      </View>
+                      <Text style={[styles.summaryText, { color: theme.colors.textPrimary }]}>
+                        {item.summary}
+                      </Text>
+                      <View style={styles.miniActionsRow}>
+                        <Pressable
+                          onPress={() => void onDispatchItem(item.id)}
+                          disabled={busy}
+                          style={[
+                            styles.miniActionBtn,
+                            {
+                              backgroundColor: theme.colors.activeChipBg,
+                              borderColor: theme.colors.activeChipBorder,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[styles.miniActionText, { color: theme.colors.activeChipText }]}
+                          >
+                            Al chat
+                          </Text>
+                        </Pressable>
+                        {!isDone ? (
+                          <Pressable
+                            onPress={() => void onMarkDone(item.id)}
+                            disabled={busy}
+                            style={[
+                              styles.miniActionBtn,
+                              {
+                                backgroundColor: theme.colors.bgElevated,
+                                borderColor: theme.colors.borderSubtle,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[styles.miniActionText, { color: theme.colors.textPrimary }]}
+                            >
+                              Hecha
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                      </View>
+                    </View>
+                  );
+                })
+              )}
+            </View>
+          ))}
+        </View>
+      ) : (
+        <>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipsRow}
+          >
+            {(
+              [
+                ['active', `Por hacer (${counts.active})`],
+                ['in_progress', `En curso (${counts.inProgress})`],
+                ['pending', `Pendientes (${counts.pending})`],
+                ['done', `Hechas (${counts.done})`],
+                ['all', `Todas (${counts.all})`],
+              ] as Array<[StatusBucket, string]>
+            ).map(([key, label]) => {
+              const active = statusFilter === key;
+              return (
+                <Pressable
+                  key={key}
+                  onPress={() => setStatusFilter(key)}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: active ? theme.colors.accentWarmSoft : theme.colors.bgCard,
+                      borderColor: active
+                        ? theme.colors.accentWarmBorder
+                        : theme.colors.borderSubtle,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.chipText,
+                      { color: active ? theme.colors.accentWarm : theme.colors.textSecondary },
+                    ]}
+                  >
+                    {label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
 
-      {visibleItems.length === 0 ? (
+          {visibleItems.length === 0 ? (
         <View
           style={[
             styles.card,
@@ -388,6 +532,8 @@ export const TrackersView: React.FC<TrackersViewProps> = ({
           );
         })
       )}
+        </>
+      )}
     </View>
   );
 };
@@ -395,6 +541,10 @@ export const TrackersView: React.FC<TrackersViewProps> = ({
 const styles = StyleSheet.create({
   container: { gap: 10 },
   sectionTitle: { flex: 1, flexShrink: 1, fontSize: 16, fontWeight: '700' },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
+  kanbanRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  kanbanCol: { flex: 1, gap: 8 },
+  kanbanTitle: { fontSize: 14, fontWeight: '700' },
   refreshBtn: {
     flexDirection: 'row',
     alignItems: 'center',
