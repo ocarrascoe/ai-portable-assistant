@@ -537,6 +537,21 @@ public final class AppStore {
         return dispatch
     }
 
+    func resolveSessionForTaskKey(_ itemKey: String) -> AgentSession? {
+        let prefix = itemKey.split(separator: "-").first.map { String($0).lowercased() } ?? ""
+        guard prefix.count >= 3 else { return nil }
+        return sessions
+            .filter { !$0.archived && !$0.isSubagent }
+            .filter {
+                $0.workspaceName.lowercased().contains(prefix) || $0.title.lowercased().contains(prefix)
+            }
+            .sorted { lhs, rhs in
+                if lhs.pinned != rhs.pinned { return lhs.pinned && !rhs.pinned }
+                return lhs.updatedAt > rhs.updatedAt
+            }
+            .first
+    }
+
     public func dispatchTrackerItem(
         _ itemId: String,
         sessionId: String? = nil,

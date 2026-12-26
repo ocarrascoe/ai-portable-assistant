@@ -422,11 +422,16 @@ private struct TrackerDetailSheet: View {
     @Bindable var store: AppStore
     let item: TrackerItem
     @Environment(\.dismiss) private var dismiss
+    @State private var customPrompt = ""
 
     private var palette: AipaPalette { store.palette }
 
+    private var resolvedTarget: AgentSession? {
+        store.resolveSessionForTaskKey(item.key) ?? store.selectedSession ?? store.anchorSession
+    }
+
     private var targetChatName: String {
-        store.selectedSession?.title ?? store.anchorSession?.title ?? "chat activo"
+        resolvedTarget?.title ?? "chat activo"
     }
 
     private var bucketColor: Color {
@@ -523,17 +528,47 @@ private struct TrackerDetailSheet: View {
                             .foregroundStyle(palette.textSecondary)
                             .padding(.horizontal, 4)
 
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Ajuste o prompt extra (opcional)")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(palette.textSecondary)
+                            TextField("Ej. cambia el alcance, prioriza X o corrige esta tarea...", text: $customPrompt, axis: .vertical)
+                                .lineLimit(2...5)
+                                .padding(10)
+                                .background(palette.card, in: .rect(cornerRadius: 12))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .stroke(palette.border.opacity(0.8), lineWidth: 1)
+                                )
+                                .foregroundStyle(palette.textPrimary)
+                        }
+
                         Button {
+                            let extra = customPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
                             Task {
-                                await store.dispatchTrackerItem(item.id)
+                                if !extra.isEmpty, let target = resolvedTarget {
+                                    let combined = """
+                                    Tarea \(item.key): \(item.summary)
+                                    Ajuste / instruccion adicional:
+                                    \(extra)
+                                    """
+                                    await store.sendMessage(to: target.id, text: combined)
+                                    store.showNotice("Enviada \(item.key) con notas a \(target.title)")
+                                } else {
+                                    await store.dispatchTrackerItem(item.id)
+                                }
                                 dismiss()
                             }
                         } label: {
                             HStack(spacing: 10) {
                                 Image(systemName: "paperplane.fill")
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text("Enviar al chat para empezar")
-                                        .font(.subheadline.weight(.semibold))
+                                    Text(
+                                        customPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                            ? "Enviar al chat para empezar"
+                                            : "Enviar con mis instrucciones"
+                                    )
+                                    .font(.subheadline.weight(.semibold))
                                     Text("Destino: \(targetChatName)")
                                         .font(.caption2)
                                         .opacity(0.8)
@@ -550,7 +585,7 @@ private struct TrackerDetailSheet: View {
 
                         Button {
                             Task {
-                                if let target = store.selectedSession ?? store.anchorSession {
+                                if let target = resolvedTarget {
                                     await store.dispatchTrackerItem(item.id, sessionId: target.id, action: .tests)
                                 }
                                 dismiss()
