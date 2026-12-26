@@ -77,6 +77,7 @@ public final class AppStore {
     @ObservationIgnored var previousStatuses: [String: String] = [:]
     @ObservationIgnored private var cachedClient: (profileId: String, url: String, token: String, client: AipaBrokerClient)?
     @ObservationIgnored var watchBridge = PhoneWatchSessionBridge.shared
+    @ObservationIgnored private var lastMetadataRefreshAt: Date?
     public var profileEpoch = UUID()
 
     static let profilesKey = "aipa_native_profiles_v1"
@@ -271,22 +272,39 @@ public final class AppStore {
     }
 
     /// Fetches core broker state in parallel via `async let` and assigns only changed values.
-    public func refreshAll() async {
-        guard let client = activeClient else { return }
+    public func refreshAll(forceMetadata: Bool = false) async {
+        guard let client = activeClient, !isRefreshing else { return }
         let epoch = profileEpoch
         isRefreshing = true
         defer { if profileEpoch == epoch { isRefreshing = false } }
 
+        let shouldFetchMetadata = forceMetadata
+            || capabilities == nil
+            || lastMetadataRefreshAt.map { Date().timeIntervalSince($0) > 60 } != false
+
         do {
-            async let capsReq = client.capabilities()
             async let sessionsReq = client.listSessions()
             async let notifReq = try? client.notificationHistory(limit: 30)
-            async let wsReq = try? client.listWorkspaces()
 
-            let (caps, fetchedSessions, notifResp, fetchedWorkspaces) = try await (capsReq, sessionsReq, notifReq, wsReq)
-            guard profileEpoch == epoch else { return }
+            let fetchedSessions: [AgentSession]
+            let notifResp: NotificationHistoryResponse?
+            if shouldFetchMetadata {
+                async let capsReq = client.capabilities()
+                async let wsReq = try? client.listWorkspaces()
+                let (caps, s, n, w) = try await (capsReq, sessionsReq, notifReq, wsReq)
+                guard profileEpoch == epoch else { return }
+                if capabilities != caps { capabilities = caps }
+                if let w, workspaces != w { workspaces = w }
+                fetchedSessions = s
+                notifResp = n
+                lastMetadataRefreshAt = Date()
+            } else {
+                let (s, n) = try await (sessionsReq, notifReq)
+                guard profileEpoch == epoch else { return }
+                fetchedSessions = s
+                notifResp = n
+            }
 
-            if capabilities != caps { capabilities = caps }
             if let notifResp {
                 if unreadNotificationsCount != notifResp.unreadCount {
                     unreadNotificationsCount = notifResp.unreadCount
@@ -294,9 +312,6 @@ public final class AppStore {
                 if notificationHistory != notifResp.items {
                     notificationHistory = notifResp.items
                 }
-            }
-            if let fetchedWorkspaces, workspaces != fetchedWorkspaces {
-                workspaces = fetchedWorkspaces
             }
 
             await detectCompletions(client: client, sessions: fetchedSessions, epoch: epoch)
@@ -312,15 +327,17 @@ public final class AppStore {
             }
             guard profileEpoch == epoch else { return }
 
-            if caps.features.trackers {
-                if let trackerResp = try? await client.listTrackerItems() {
-                    guard profileEpoch == epoch else { return }
-                    if trackerProvider != trackerResp.provider { trackerProvider = trackerResp.provider }
-                    if trackerItems != trackerResp.items { trackerItems = trackerResp.items }
+            if let caps = capabilities {
+                if caps.features.trackers {
+                    if let trackerResp = try? await client.listTrackerItems() {
+                        guard profileEpoch == epoch else { return }
+                        if trackerProvider != trackerResp.provider { trackerProvider = trackerResp.provider }
+                        if trackerItems != trackerResp.items { trackerItems = trackerResp.items }
+                    }
+                } else {
+                    if trackerProvider != caps.trackerProvider { trackerProvider = caps.trackerProvider }
+                    if !trackerItems.isEmpty { trackerItems = [] }
                 }
-            } else {
-                if trackerProvider != caps.trackerProvider { trackerProvider = caps.trackerProvider }
-                if !trackerItems.isEmpty { trackerItems = [] }
             }
 
             syncWatchContext()
@@ -328,6 +345,30 @@ public final class AppStore {
         } catch {
             if profileEpoch == epoch { errorBanner = error.localizedDescription }
         }
+    }
+
+    /// Lightweight delta refresh for session state only (skips metadata, trackers, and transcript).
+    public func refreshSessionsOnly() async {
+        guard let client = activeClient else { return }
+        let epoch = profileEpoch
+        guard let fetchedSessions = try? await client.listSessions() else { return }
+        guard profileEpoch == epoch else { return }
+        await detectCompletions(client: client, sessions: fetchedSessions, epoch: epoch)
+        guard profileEpoch == epoch else { return }
+        if sessions != fetchedSessions {
+            sessions = fetchedSessions
+        }
+        syncLiveActivity()
+    }
+
+    /// Lightweight delta refresh for tracker items only.
+    public func refreshTrackersOnly() async {
+        guard let client = activeClient else { return }
+        let epoch = profileEpoch
+        guard let trackerResp = try? await client.listTrackerItems() else { return }
+        guard profileEpoch == epoch else { return }
+        if trackerProvider != trackerResp.provider { trackerProvider = trackerResp.provider }
+        if trackerItems != trackerResp.items { trackerItems = trackerResp.items }
     }
 
     private func detectCompletions(client: AipaBrokerClient, sessions fetched: [AgentSession], epoch: UUID) async {
@@ -418,7 +459,7 @@ public final class AppStore {
             hapticTrigger += 1
             await loadTranscript(sessionId: targetId)
             guard profileEpoch == epoch else { return }
-            await refreshAll()
+            await refreshSessionsOnly()
         } catch {
             if profileEpoch == epoch { errorBanner = error.localizedDescription }
         }
@@ -432,7 +473,7 @@ public final class AppStore {
         do {
             try await client.stopSession(sessionId: sessionId)
             guard profileEpoch == epoch else { return }
-            await refreshAll()
+            await refreshSessionsOnly()
         } catch {
             if profileEpoch == epoch { errorBanner = error.localizedDescription }
         }
@@ -524,7 +565,8 @@ public final class AppStore {
                 _ = try? await client.transitionTrackerItem(itemId: itemId, status: "In Progress")
             }
             showNotice("Trabajando \(itemKey) en \(targetTitle)")
-            await refreshAll()
+            await refreshTrackersOnly()
+            await refreshSessionsOnly()
         } catch {
             if profileEpoch == epoch {
                 activeTaskDispatches.removeValue(forKey: itemId)
@@ -543,7 +585,7 @@ public final class AppStore {
             guard profileEpoch == epoch else { return }
             hapticTrigger += 1
             showNotice("Tarea \(itemId) -> \(status)")
-            await refreshAll()
+            await refreshTrackersOnly()
         } catch {
             if profileEpoch == epoch { errorBanner = error.localizedDescription }
         }
