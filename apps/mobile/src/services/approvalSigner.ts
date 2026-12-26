@@ -86,8 +86,20 @@ export function buildCanonicalApprovalMessage(
   ].join('\n');
 }
 
-export function generateApprovalKeyPair(): { privateKeyB64: string; publicKeyB64: string } {
-  const { secretKey, publicKey } = ed.keygen();
+export async function getSecureRandomBytes(length: number): Promise<Uint8Array> {
+  const bytes = new Uint8Array(length);
+  if (typeof globalThis?.crypto?.getRandomValues === 'function') {
+    return globalThis.crypto.getRandomValues(bytes);
+  }
+  const Crypto = await import('expo-crypto');
+  return Crypto.getRandomValues(bytes);
+}
+
+export function generateApprovalKeyPair(seed?: Uint8Array): {
+  privateKeyB64: string;
+  publicKeyB64: string;
+} {
+  const { secretKey, publicKey } = ed.keygen(seed);
   return {
     privateKeyB64: encodeBase64(secretKey),
     publicKeyB64: encodeBase64(publicKey),
@@ -175,9 +187,9 @@ export function approvalIdentityStorageKeys(profileId?: string | null): {
   };
 }
 
-function createDeviceId(scope: string): string {
-  const randomBytes = ed.utils.randomSecretKey().slice(0, 8);
-  const hex = Array.from(randomBytes, (b) => b.toString(16).padStart(2, '0')).join('');
+function createDeviceId(scope: string, randomBytes?: Uint8Array): string {
+  const bytes = randomBytes ?? ed.utils.randomSecretKey().slice(0, 8);
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   return `aipa-${scope.slice(0, 12)}-${hex}`;
 }
 
@@ -215,9 +227,11 @@ export async function getOrCreateDeviceApprovalIdentity(
         return identity;
       }
     }
-    const keys = generateApprovalKeyPair();
+    const seed = await getSecureRandomBytes(32);
+    const deviceBytes = await getSecureRandomBytes(8);
+    const keys = generateApprovalKeyPair(seed);
     const publicIdentity: DeviceApprovalPublicIdentity = {
-      deviceId: createDeviceId(scope),
+      deviceId: createDeviceId(scope, deviceBytes),
       publicKeyB64: keys.publicKeyB64,
     };
     await SecureStore.setItemAsync(privKey, keys.privateKeyB64, {
@@ -231,9 +245,11 @@ export async function getOrCreateDeviceApprovalIdentity(
     cachedPublicIdentities.set(scope, publicIdentity);
     return publicIdentity;
   } catch {
-    const keys = generateApprovalKeyPair();
+    const seed = await getSecureRandomBytes(32);
+    const deviceBytes = await getSecureRandomBytes(8);
+    const keys = generateApprovalKeyPair(seed);
     const fallback: DeviceApprovalPublicIdentity = {
-      deviceId: createDeviceId(scope),
+      deviceId: createDeviceId(scope, deviceBytes),
       publicKeyB64: keys.publicKeyB64,
     };
     cachedPublicIdentities.set(scope, fallback);
