@@ -113,8 +113,8 @@ struct HomeGalaxyView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     profileSwitcherMenu
                 }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if let remote = remoteShortcutModule {
+                if let remote = remoteShortcutModule {
+                    ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             showQuickModule = remote
                         } label: {
@@ -123,6 +123,11 @@ struct HomeGalaxyView: View {
                         }
                         .accessibilityLabel(remote.title)
                     }
+                    if #available(iOS 26.0, *) {
+                        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         Task { await store.refreshAll() }
                     } label: {
