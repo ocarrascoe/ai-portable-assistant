@@ -1,6 +1,8 @@
 # AI Portable Assistant (AIPA)
 
-Portable mobile and wearable command center for local coding agents, built with a security-first Rust broker (`apps/broker-rs`), a loopback-only VS Code Language Model bridge (`extensions/vscode-aipa-bridge`), and an Expo/React Native + watchOS client (`apps/mobile`).
+Portable mobile and wearable command center for local coding agents, built with a security-first Rust broker (`apps/broker-rs`), a loopback-only VS Code Language Model bridge (`extensions/vscode-aipa-bridge`), a native Swift 6 / SwiftUI Apple client (`apps/apple/`), and a maintenance Expo/React Native client (`apps/mobile/`).
+
+> **The idea behind AIPA**: It is **not** just a way to chat with an agent from your phone — it is a **minimal, simple starting base designed to build itself**. Once paired, you talk to your own agent from the app (or desktop) to add modules, redesign screens, automate workflows, and tailor the assistant to your exact life or work. Keep it minimal, or evolve it into whatever you need.
 
 ### Current Support Scope
 
