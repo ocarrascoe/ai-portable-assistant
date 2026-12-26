@@ -90,7 +90,11 @@ struct HomeGalaxyView: View {
                         galaxyOrbStage
 
                         if let anchor = store.anchorSession {
-                            HomeAnchorBar(anchor: anchor, palette: palette) {
+                            HomeAnchorBar(
+                                anchor: anchor,
+                                isUnread: store.unreadSessions.isUnread(anchor.id),
+                                palette: palette
+                            ) {
                                 transcriptTarget = anchor
                                 showTranscript = true
                             }

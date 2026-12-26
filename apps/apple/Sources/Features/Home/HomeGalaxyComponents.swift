@@ -47,19 +47,29 @@ struct HomeRecordingControlsRow: View {
 
 struct HomeAnchorBar: View {
     let anchor: AgentSession
+    var isUnread: Bool = false
     let palette: AipaPalette
     let onTap: () -> Void
 
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: 12) {
-                Image(systemName: "anchor.circle.fill")
-                    .font(.title3)
-                    .foregroundStyle(palette.accentPrimary)
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: "anchor.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(isUnread ? palette.speaking : palette.accentPrimary)
+                    if isUnread {
+                        Circle()
+                            .fill(palette.speaking)
+                            .frame(width: 9, height: 9)
+                            .offset(x: 2, y: -2)
+                            .shadow(color: palette.speaking.opacity(0.7), radius: 4)
+                    }
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(anchor.title)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.subheadline.weight(isUnread ? .bold : .semibold))
                             .foregroundStyle(palette.textPrimary)
                             .lineLimit(1)
                         Text("Ancla")
@@ -68,10 +78,18 @@ struct HomeAnchorBar: View {
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1)
                             .background(palette.accentPrimary.opacity(0.14), in: Capsule())
+                        if isUnread {
+                            Text("Nueva")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1)
+                                .background(palette.speaking, in: Capsule())
+                        }
                     }
                     Text(anchor.preview ?? anchor.workspaceName)
                         .font(.caption)
-                        .foregroundStyle(palette.textSecondary)
+                        .foregroundStyle(isUnread ? palette.textPrimary.opacity(0.85) : palette.textSecondary)
                         .lineLimit(1)
                 }
                 Spacer()
@@ -83,7 +101,11 @@ struct HomeAnchorBar: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            .background(palette.card.opacity(0.68), in: .rect(cornerRadius: 20))
+            .background(palette.card.opacity(isUnread ? 0.86 : 0.68), in: .rect(cornerRadius: 20))
+            .overlay(
+                RoundedRectangle(cornerRadius: 20)
+                    .stroke(isUnread ? palette.speaking.opacity(0.55) : .clear, lineWidth: 1.2)
+            )
         }
         .buttonStyle(.plain)
     }
