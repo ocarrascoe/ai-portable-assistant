@@ -358,6 +358,7 @@ public final class AppStore {
 
             syncWatchContext()
             syncLiveActivity()
+            syncAppIconBadge()
         } catch {
             if profileEpoch == epoch { errorBanner = error.localizedDescription }
         }
@@ -375,6 +376,7 @@ public final class AppStore {
             sessions = fetchedSessions
         }
         syncLiveActivity()
+        syncAppIconBadge()
     }
 
     /// Lightweight delta refresh for tracker items only.

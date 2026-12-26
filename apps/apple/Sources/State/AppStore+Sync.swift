@@ -1,5 +1,6 @@
 import AipaCore
 import Foundation
+import UserNotifications
 
 @MainActor
 extension AppStore {
@@ -74,6 +75,7 @@ extension AppStore {
     public func markSessionUnread(_ sessionId: String) {
         if unreadSessions.markUnread(sessionId, currentlyOpenSessionId: openTranscriptSessionId) {
             persistUnreadSessions()
+            syncAppIconBadge()
         }
     }
 
@@ -81,6 +83,7 @@ extension AppStore {
         let removedLocal = unreadSessions.markRead(sessionId)
         if removedLocal {
             persistUnreadSessions()
+            syncAppIconBadge()
         }
         if completionSessionId == sessionId {
             completionBanner = nil
@@ -157,6 +160,27 @@ extension AppStore {
             "themeId": themeId.rawValue,
             "syncedAt": ISO8601DateFormatter().string(from: Date()),
         ])
+    }
+
+    public func syncAppIconBadge() {
+        #if os(iOS)
+        let total = unreadSessions.count + pendingApprovals.count
+        Task {
+            let center = UNUserNotificationCenter.current()
+            let settings = await center.notificationSettings()
+            switch settings.authorizationStatus {
+            case .authorized, .provisional, .ephemeral:
+                try? await center.setBadgeCount(total)
+            case .notDetermined:
+                let granted = (try? await center.requestAuthorization(options: [.badge, .alert, .sound])) ?? false
+                if granted {
+                    try? await center.setBadgeCount(total)
+                }
+            default:
+                break
+            }
+        }
+        #endif
     }
 
     public func syncLiveActivity(isRecording: Bool = false, recordingStartedAt: Date? = nil) {
