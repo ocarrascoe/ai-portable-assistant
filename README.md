@@ -17,21 +17,21 @@ Portable mobile and wearable command center for local coding agents, built with 
 Clone this repo, open it in **Antigravity**, **GitHub Copilot** (Agent mode), **Claude Code**, **OpenAI Codex**, or your own AI agent, and paste this single prompt to safely separate your own assistant repo, configure your host, and launch your anchor conversation:
 
 ```text
-Lee docs/AGENTS_PROVIDERS.md, docs/BUILD_YOUR_ASSISTANT.md, docs/SECURITY.md y docs/IT_SECURITY_CHECKLIST.md antes de hacer cambios.
-Quiero partir de este repositorio como base limpia para crear/configurar mi propio asistente con AI Portable Assistant (AIPA).
+Read docs/AGENTS_PROVIDERS.md, docs/BUILD_YOUR_ASSISTANT.md, docs/SECURITY.md, and docs/IT_SECURITY_CHECKLIST.md before making any changes.
+I want to use this repository as a clean starting base to build and configure my own assistant with AI Portable Assistant (AIPA).
 
-Antes de editar o commitear nada, hazme solo estas preguntas breves:
-1. Nombre de mi asistente y estrategia de repositorio:
-   - "fork-branch" (mantener upstream para traer mejoras de AIPA, bloqueando push a upstream) o
-   - "detach" (separar a un repositorio privado propio con historial limpio).
-2. Perfil de seguridad y entorno: "enterprise_safe" (trabajo), "personal", o ambos en paralelo con perfiles aislados en la misma app.
-3. Proveedor(es) de IA a conectar (antigravity, copilot, claude, codex o custom), dispositivos Apple a usar (iphone, ipad, watch) y si necesito tracker (local_markdown, jira, notion solo personal).
+Before editing or committing anything, ask me only these brief questions:
+1. Assistant name and repository strategy:
+   - "fork-branch" (keep upstream to pull AIPA improvements while blocking pushes to upstream), or
+   - "detach" (separate into my own private repository with clean history).
+2. Security profile and environment: "enterprise_safe" (work), "personal", or both side by side with isolated profiles in the same app.
+3. AI provider(s) to connect (antigravity, copilot, claude, codex, or custom), Apple devices to target (iphone, ipad, watch), and tracker preference (local_markdown, jira, or notion for personal only).
 
-Con mis respuestas:
-- Separa primero el repositorio usando scripts/aipa-detach-repo.sh (y si queda remote "upstream", ejecuta `git remote set-url --push upstream no_push` para que nunca se suban cambios privados al template público).
-- Configura el host de forma segura (secretos solo en Keychain / VS Code SecretStorage / `.env` 0600, `allowCommandExecution: false` y `requireLocalConfirmation: true` en VS Code Bridge, Tailscale Serve HTTPS, `pairing_code` de un solo uso y `allowed_workspaces` / `agent_workspaces` disjuntos si hay varios agentes).
-- Indícame únicamente lo mínimo que deba instalar, iniciar sesión o confirmar manualmente (sin exponer nunca credenciales en el móvil ni en QR).
-- Deja verificados `/health`, `/v1/capabilities` y el emparejamiento, y ayúdame a elegir/crear mi conversación ancla para seguir generando mis módulos y personalizaciones desde ahí.
+With my answers:
+- First separate the repository using scripts/aipa-detach-repo.sh (and if an "upstream" remote remains, run `git remote set-url --push upstream no_push` so private changes are never pushed to the public template).
+- Configure the host securely (secrets only in Keychain / VS Code SecretStorage / `.env` 0600, `allowCommandExecution: false` and `requireLocalConfirmation: true` in the VS Code Bridge, Tailscale Serve HTTPS, one-time `pairing_code`, and disjoint `allowed_workspaces` / `agent_workspaces` when running multiple agents).
+- Tell me only the minimum manual steps I must install, sign in to, or confirm (never expose credentials in mobile code or QR codes).
+- Verify `/health`, `/v1/capabilities`, and pairing, then help me choose or create my anchor conversation so I can keep evolving modules and customizations from there.
 ```
 
 ---
@@ -41,9 +41,9 @@ Con mis respuestas:
 If you only want to connect a corporate workstation to the existing template without customizing code yet, open this folder in **VS Code** -> **GitHub Copilot Chat** (Agent mode) and paste:
 
 ```text
-Lee .github/copilot-instructions.md y docs/IT_SECURITY_CHECKLIST.md y configúrame AIPA en este ordenador paso a paso.
-Quiero perfil enterprise_safe, acceso remoto por Tailscale Serve, notificaciones Blind Push con ntfy y conectar el bridge de VS Code Copilot (secreto en SecretStorage, allowCommandExecution en false y requireLocalConfirmation en true).
-Ejecuta automáticamente lo que puedas e indícame paso a paso todo lo que necesite instalar, iniciar sesión o confirmar manualmente en mi ordenador o móvil.
+Read .github/copilot-instructions.md and docs/IT_SECURITY_CHECKLIST.md and set up AIPA on this workstation step by step.
+I want the enterprise_safe profile, remote access via Tailscale Serve, Blind Push notifications with ntfy, and the VS Code Copilot bridge (secret in SecretStorage, allowCommandExecution set to false, and requireLocalConfirmation set to true).
+Automate everything you safely can and clearly guide me through any steps I need to install, sign in to, or confirm manually on my computer or phone.
 ```
 
 Copilot will inspect the machine, build the Rust broker and VS Code bridge, configure `~/.aipa/.env` (`0600`), guide you through storing the bridge secret in VS Code **SecretStorage** (`AIPA Bridge: Set Secret (Keychain)`), **Tailscale Serve**, and **ntfy**, start the daemon, verify `/health` and `/v1/capabilities`, and output your one-time `aipa://pair?...&pair_code=...` link.
