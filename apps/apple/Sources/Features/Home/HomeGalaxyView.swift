@@ -11,8 +11,41 @@ struct HomeGalaxyView: View {
     @State private var showTranscript = false
     @State private var transcriptTarget: AgentSession?
     @State private var completionExpanded = false
+    @State private var showQuickModule: NativeExtensionModule?
 
     private var palette: AipaPalette { store.palette }
+
+    private var remoteShortcutModule: NativeExtensionModule? {
+        guard store.activeProfile?.profile.isEnterpriseSafe != true, store.activeClient != nil else {
+            return nil
+        }
+        return ExtensionRegistry.modules.first { $0.id == "media-remote" }
+    }
+
+    private var orderedSatellites: [AgentSession] {
+        let candidates = store.primarySessions.filter { $0.id != store.anchorSession?.id }
+        let sorted = candidates.sorted { lhs, rhs in
+            if lhs.isWaiting != rhs.isWaiting { return lhs.isWaiting }
+            if lhs.isRunning != rhs.isRunning { return lhs.isRunning }
+            return lhs.updatedAt > rhs.updatedAt
+        }
+        return Array(sorted.prefix(6))
+    }
+
+    private var activeOrRecentSessions: [AgentSession] {
+        let anchorId = store.anchorSession?.id
+        let others = store.primarySessions.filter { $0.id != anchorId }
+        let sorted = others.sorted { lhs, rhs in
+            if lhs.isWaiting != rhs.isWaiting { return lhs.isWaiting }
+            if lhs.isRunning != rhs.isRunning { return lhs.isRunning }
+            return lhs.updatedAt > rhs.updatedAt
+        }
+        let runningOrWaiting = sorted.filter { $0.isRunning || $0.isWaiting }
+        if !runningOrWaiting.isEmpty {
+            return Array(runningOrWaiting.prefix(5))
+        }
+        return Array(sorted.prefix(3))
+    }
 
     private var orbColor: Color {
         if recorder.isRecording { return palette.listening }
@@ -54,6 +87,11 @@ struct HomeGalaxyView: View {
                             anchorBar(anchor)
                                 .padding(.horizontal, 20)
                         }
+
+                        if !activeOrRecentSessions.isEmpty {
+                            activeConversationsSection
+                                .padding(.horizontal, 20)
+                        }
                     }
                     .padding(.top, 8)
                     .padding(.bottom, 24)
@@ -75,7 +113,16 @@ struct HomeGalaxyView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     profileSwitcherMenu
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if let remote = remoteShortcutModule {
+                        Button {
+                            showQuickModule = remote
+                        } label: {
+                            Image(systemName: "appletvremote.gen4")
+                                .foregroundStyle(palette.textSecondary)
+                        }
+                        .accessibilityLabel(remote.title)
+                    }
                     Button {
                         Task { await store.refreshAll() }
                     } label: {
@@ -83,6 +130,22 @@ struct HomeGalaxyView: View {
                             .foregroundStyle(palette.textSecondary)
                     }
                     .accessibilityLabel("Actualizar estado")
+                }
+            }
+            .sheet(item: $showQuickModule) { module in
+                if let client = store.activeClient {
+                    NavigationStack {
+                        module.destination(client, palette)
+                            .navigationTitle(module.title)
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbar {
+                                ToolbarItem(placement: .topBarTrailing) {
+                                    Button("Cerrar") {
+                                        showQuickModule = nil
+                                    }
+                                }
+                            }
+                    }
                 }
             }
             .navigationDestination(isPresented: $showTranscript) {
@@ -286,20 +349,29 @@ struct HomeGalaxyView: View {
                         )
                     }
 
-                    // Active session satellites with soft glow halos
-                    let sats = Array(store.primarySessions.prefix(6))
+                    // Active session satellites with glowing amber/orange halos for working agents
+                    let sats = orderedSatellites
                     for (index, sat) in sats.enumerated() {
-                        let orbitR = baseRadius * (index % 2 == 0 ? 1.42 : 1.86)
-                        let speed = shouldAnimate ? 0.30 : 0.0
+                        let isActive = sat.isRunning || sat.isWaiting
+                        let orbitR = baseRadius * (isActive ? 1.42 : (index % 2 == 0 ? 1.86 : 2.12))
+                        let speed = shouldAnimate ? (isActive ? 0.36 : 0.14) : 0.0
                         let angle = (Double(index) / max(Double(sats.count), 1)) * 2 * .pi + t * speed - (.pi / 3)
                         let pt = CGPoint(x: center.x + cos(angle) * orbitR, y: center.y + sin(angle) * orbitR)
                         let dotColor = sat.isWaiting ? palette.waiting : (sat.isRunning ? palette.working : palette.speaking)
 
-                        let haloRect = CGRect(x: pt.x - 13, y: pt.y - 13, width: 26, height: 26)
-                        context.fill(Path(ellipseIn: haloRect), with: .color(dotColor.opacity(0.22)))
+                        let haloPulse = isActive && shouldAnimate ? sin(t * 4.0 + Double(index)) * 3.5 : 0
+                        let haloSize: CGFloat = (isActive ? 30 : 20) + CGFloat(haloPulse)
+                        let haloRect = CGRect(x: pt.x - haloSize / 2, y: pt.y - haloSize / 2, width: haloSize, height: haloSize)
+                        context.fill(Path(ellipseIn: haloRect), with: .color(dotColor.opacity(isActive ? 0.34 : 0.18)))
 
-                        let dotRect = CGRect(x: pt.x - 5.5, y: pt.y - 5.5, width: 11, height: 11)
+                        let dotRadius: CGFloat = isActive ? 7.0 : 4.5
+                        let dotRect = CGRect(x: pt.x - dotRadius, y: pt.y - dotRadius, width: dotRadius * 2, height: dotRadius * 2)
                         context.fill(Path(ellipseIn: dotRect), with: .color(dotColor))
+
+                        if isActive {
+                            let coreHighlight = CGRect(x: pt.x - 2.5, y: pt.y - 2.5, width: 5, height: 5)
+                            context.fill(Path(ellipseIn: coreHighlight), with: .color(.white.opacity(0.65)))
+                        }
                     }
 
                     // Wide ambient aura
@@ -330,7 +402,7 @@ struct HomeGalaxyView: View {
                     context.stroke(Path(ellipseIn: coreRect), with: .color(orbColor.opacity(0.75)), lineWidth: 1.5)
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 300)
+                .frame(height: activeOrRecentSessions.isEmpty ? 300 : 244)
             }
             .overlay {
                 Button {
@@ -459,10 +531,18 @@ struct HomeGalaxyView: View {
                     .font(.title3)
                     .foregroundStyle(palette.accentPrimary)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(anchor.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(palette.textPrimary)
-                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(anchor.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(palette.textPrimary)
+                            .lineLimit(1)
+                        Text("Ancla")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(palette.accentPrimary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(palette.accentPrimary.opacity(0.14), in: Capsule())
+                    }
                     Text(anchor.preview ?? anchor.workspaceName)
                         .font(.caption)
                         .foregroundStyle(palette.textSecondary)
@@ -477,7 +557,77 @@ struct HomeGalaxyView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            .background(palette.card.opacity(0.60), in: .rect(cornerRadius: 20))
+            .background(palette.card.opacity(0.68), in: .rect(cornerRadius: 20))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var activeConversationsSection: some View {
+        let items = activeOrRecentSessions
+        let runningCount = items.filter { $0.isRunning || $0.isWaiting }.count
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(runningCount > 0 ? palette.working : palette.speaking)
+                    .frame(width: 7, height: 7)
+                Text(runningCount > 0 ? "En ejecucion (\(runningCount))" : "Recientes")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.textSecondary)
+                Spacer()
+                Button("Ver todas") {
+                    store.selectedTab = .sessions
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(palette.accentPrimary)
+            }
+            .padding(.horizontal, 6)
+
+            VStack(spacing: 8) {
+                ForEach(items) { session in
+                    compactSessionRow(session)
+                }
+            }
+        }
+    }
+
+    private func compactSessionRow(_ session: AgentSession) -> some View {
+        let dotColor = session.isWaiting ? palette.waiting : (session.isRunning ? palette.working : palette.speaking)
+        return Button {
+            transcriptTarget = session
+            showTranscript = true
+        } label: {
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: 9, height: 9)
+                    .shadow(color: (session.isRunning || session.isWaiting) ? dotColor.opacity(0.65) : .clear, radius: 4)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(session.title)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(palette.textPrimary)
+                        .lineLimit(1)
+                    Text(
+                        session.isWaiting
+                            ? "Esperando aprobacion"
+                            : (session.isRunning ? "Trabajando · \(session.workspaceName)" : (session.preview ?? session.workspaceName))
+                    )
+                    .font(.caption2)
+                    .foregroundStyle(session.isRunning ? palette.working : (session.isWaiting ? palette.waiting : palette.textSecondary))
+                    .lineLimit(1)
+                }
+
+                Spacer()
+
+                SessionStatusBadge(
+                    status: session.status,
+                    hasPending: !session.pendingInteractions.isEmpty,
+                    palette: palette
+                )
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(palette.card.opacity(0.56), in: .rect(cornerRadius: 16))
         }
         .buttonStyle(.plain)
     }
