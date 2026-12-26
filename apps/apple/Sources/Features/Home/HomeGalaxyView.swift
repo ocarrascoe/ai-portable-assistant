@@ -84,13 +84,26 @@ struct HomeGalaxyView: View {
                         galaxyOrbStage
 
                         if let anchor = store.anchorSession {
-                            anchorBar(anchor)
-                                .padding(.horizontal, 20)
+                            HomeAnchorBar(anchor: anchor, palette: palette) {
+                                transcriptTarget = anchor
+                                showTranscript = true
+                            }
+                            .padding(.horizontal, 20)
                         }
 
                         if !activeOrRecentSessions.isEmpty {
-                            activeConversationsSection
-                                .padding(.horizontal, 20)
+                            HomeActiveConversationsSection(
+                                items: activeOrRecentSessions,
+                                palette: palette,
+                                onSelect: { session in
+                                    transcriptTarget = session
+                                    showTranscript = true
+                                },
+                                onShowAll: {
+                                    store.selectedTab = .sessions
+                                }
+                            )
+                            .padding(.horizontal, 20)
                         }
                     }
                     .padding(.top, 8)
@@ -434,8 +447,13 @@ struct HomeGalaxyView: View {
                 }
 
                 if recorder.isRecording {
-                    recordingControlsRow
-                        .transition(.move(edge: .top).combined(with: .opacity))
+                    HomeRecordingControlsRow(
+                        palette: palette,
+                        onCancel: { recorder.cancelRecording() },
+                        onReview: { Task { await finishVoiceCapture(sendImmediately: false) } },
+                        onSend: { Task { await finishVoiceCapture(sendImmediately: true) } }
+                    )
+                    .transition(.move(edge: .top).combined(with: .opacity))
                 } else if recorder.isTranscribing {
                     HStack(spacing: 8) {
                         ProgressView()
@@ -481,160 +499,6 @@ struct HomeGalaxyView: View {
             .animation(.easeInOut(duration: 0.2), value: recorder.isRecording)
         }
         .frame(maxWidth: .infinity)
-    }
-
-    private var recordingControlsRow: some View {
-        HStack(spacing: 10) {
-            Button {
-                recorder.cancelRecording()
-            } label: {
-                Label("Cancelar", systemImage: "xmark")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(palette.error)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 40)
-                    .background(palette.error.opacity(0.14), in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Cancelar grabacion de voz")
-
-            Button {
-                Task { await finishVoiceCapture(sendImmediately: false) }
-            } label: {
-                Label("Revisar", systemImage: "doc.text")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(palette.textPrimary)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 40)
-                    .background(palette.card.opacity(0.75), in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Transcribir para revisar antes de enviar")
-
-            Button {
-                Task { await finishVoiceCapture(sendImmediately: true) }
-            } label: {
-                Label("Enviar", systemImage: "arrow.up")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 40)
-                    .background(palette.accentPrimary, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Detener y enviar nota de voz")
-        }
-    }
-
-    private func anchorBar(_ anchor: AgentSession) -> some View {
-        Button {
-            transcriptTarget = anchor
-            showTranscript = true
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "anchor.circle.fill")
-                    .font(.title3)
-                    .foregroundStyle(palette.accentPrimary)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(anchor.title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(palette.textPrimary)
-                            .lineLimit(1)
-                        Text("Ancla")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(palette.accentPrimary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .background(palette.accentPrimary.opacity(0.14), in: Capsule())
-                    }
-                    Text(anchor.preview ?? anchor.workspaceName)
-                        .font(.caption)
-                        .foregroundStyle(palette.textSecondary)
-                        .lineLimit(1)
-                }
-                Spacer()
-                SessionStatusBadge(
-                    status: anchor.status,
-                    hasPending: !anchor.pendingInteractions.isEmpty,
-                    palette: palette
-                )
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(palette.card.opacity(0.68), in: .rect(cornerRadius: 20))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var activeConversationsSection: some View {
-        let items = activeOrRecentSessions
-        let runningCount = items.filter { $0.isRunning || $0.isWaiting }.count
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(runningCount > 0 ? palette.working : palette.speaking)
-                    .frame(width: 7, height: 7)
-                Text(runningCount > 0 ? "En ejecucion (\(runningCount))" : "Recientes")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(palette.textSecondary)
-                Spacer()
-                Button("Ver todas") {
-                    store.selectedTab = .sessions
-                }
-                .font(.caption.weight(.medium))
-                .foregroundStyle(palette.accentPrimary)
-            }
-            .padding(.horizontal, 6)
-
-            VStack(spacing: 8) {
-                ForEach(items) { session in
-                    compactSessionRow(session)
-                }
-            }
-        }
-    }
-
-    private func compactSessionRow(_ session: AgentSession) -> some View {
-        let dotColor = session.isWaiting ? palette.waiting : (session.isRunning ? palette.working : palette.speaking)
-        return Button {
-            transcriptTarget = session
-            showTranscript = true
-        } label: {
-            HStack(spacing: 10) {
-                Circle()
-                    .fill(dotColor)
-                    .frame(width: 9, height: 9)
-                    .shadow(color: (session.isRunning || session.isWaiting) ? dotColor.opacity(0.65) : .clear, radius: 4)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(session.title)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(palette.textPrimary)
-                        .lineLimit(1)
-                    Text(
-                        session.isWaiting
-                            ? "Esperando aprobacion"
-                            : (session.isRunning ? "Trabajando · \(session.workspaceName)" : (session.preview ?? session.workspaceName))
-                    )
-                    .font(.caption2)
-                    .foregroundStyle(session.isRunning ? palette.working : (session.isWaiting ? palette.waiting : palette.textSecondary))
-                    .lineLimit(1)
-                }
-
-                Spacer()
-
-                SessionStatusBadge(
-                    status: session.status,
-                    hasPending: !session.pendingInteractions.isEmpty,
-                    palette: palette
-                )
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(palette.card.opacity(0.56), in: .rect(cornerRadius: 16))
-        }
-        .buttonStyle(.plain)
     }
 
     private var floatingComposer: some View {

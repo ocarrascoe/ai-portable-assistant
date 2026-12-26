@@ -18,6 +18,13 @@ private enum ProfileSeparationError: LocalizedError {
     }
 }
 
+public struct ActiveTaskDispatch: Sendable, Equatable {
+    public let itemId: String
+    public let sessionId: String
+    public let sessionTitle: String
+    public let dispatchedAt: Date
+}
+
 @Observable
 @MainActor
 public final class AppStore {
@@ -35,6 +42,7 @@ public final class AppStore {
     public var workspaces: [WorkspaceEntry] = []
     public var trackerProvider: String = "none"
     public var trackerItems: [TrackerItem] = []
+    public var activeTaskDispatches: [String: ActiveTaskDispatch] = [:]
     public var unreadNotificationsCount: Int = 0
     public var notificationHistory: [NotificationHistoryEntry] = []
     public var notificationStatus: NotificationStatusResponse?
@@ -61,23 +69,23 @@ public final class AppStore {
     public var hapticTrigger: Int = 0
     public var pendingVoiceTrigger: Bool = false
 
-    @ObservationIgnored private let defaults = UserDefaults.standard
-    @ObservationIgnored private let keychain = KeychainStore()
+    @ObservationIgnored let defaults = UserDefaults.standard
+    @ObservationIgnored let keychain = KeychainStore()
     @ObservationIgnored private let signer: ApprovalSigner
     @ObservationIgnored private var sseTask: Task<Void, Never>?
     @ObservationIgnored private var pollingTask: Task<Void, Never>?
-    @ObservationIgnored private var previousStatuses: [String: String] = [:]
+    @ObservationIgnored var previousStatuses: [String: String] = [:]
     @ObservationIgnored private var cachedClient: (profileId: String, url: String, token: String, client: AipaBrokerClient)?
-    @ObservationIgnored private var watchBridge = PhoneWatchSessionBridge.shared
-    public private(set) var profileEpoch = UUID()
+    @ObservationIgnored var watchBridge = PhoneWatchSessionBridge.shared
+    public var profileEpoch = UUID()
 
-    private static let profilesKey = "aipa_native_profiles_v1"
-    private static let activeProfileKey = "aipa_native_active_profile_v1"
-    private static let themeKey = "aipa_native_theme_v1"
-    private static let themePreferenceKey = "aipa_native_theme_pref_v1"
-    private static let ttsKey = "aipa_native_tts_v1"
-    private static let reviewVoiceKey = "aipa_native_review_voice_v1"
-    private static let quickPromptsKey = "aipa_native_quick_prompts_v1"
+    static let profilesKey = "aipa_native_profiles_v1"
+    static let activeProfileKey = "aipa_native_active_profile_v1"
+    static let themeKey = "aipa_native_theme_v1"
+    static let themePreferenceKey = "aipa_native_theme_pref_v1"
+    static let ttsKey = "aipa_native_tts_v1"
+    static let reviewVoiceKey = "aipa_native_review_voice_v1"
+    static let quickPromptsKey = "aipa_native_quick_prompts_v1"
 
     public init() {
         self.signer = ApprovalSigner(storage: keychain)
@@ -387,10 +395,28 @@ public final class AppStore {
         isBusy = true
         defer { if profileEpoch == epoch { isBusy = false } }
         do {
-            try await client.sendMessage(sessionId: sessionId, message: text, model: model)
+            var targetId = sessionId
+            if sessionId == anchorSession?.id {
+                do {
+                    let routed = try await client.routeMessage(
+                        message: text,
+                        anchorSessionId: sessionId,
+                        model: model
+                    )
+                    guard profileEpoch == epoch else { return }
+                    targetId = routed.targetSessionId
+                    if routed.routed {
+                        showNotice("Redirigido a \(routed.targetTitle)")
+                    }
+                } catch {
+                    try await client.sendMessage(sessionId: sessionId, message: text, model: model)
+                }
+            } else {
+                try await client.sendMessage(sessionId: sessionId, message: text, model: model)
+            }
             guard profileEpoch == epoch else { return }
             hapticTrigger += 1
-            await loadTranscript(sessionId: sessionId)
+            await loadTranscript(sessionId: targetId)
             guard profileEpoch == epoch else { return }
             await refreshAll()
         } catch {
@@ -452,6 +478,17 @@ public final class AppStore {
         }
     }
 
+    public func activeDispatch(for item: TrackerItem) -> ActiveTaskDispatch? {
+        guard let dispatch = activeTaskDispatches[item.id] else { return nil }
+        if let session = sessions.first(where: { $0.id == dispatch.sessionId }),
+           !session.isRunning,
+           !session.isWaiting,
+           Date().timeIntervalSince(dispatch.dispatchedAt) > 20 {
+            return nil
+        }
+        return dispatch
+    }
+
     public func dispatchTrackerItem(
         _ itemId: String,
         sessionId: String? = nil,
@@ -459,18 +496,40 @@ public final class AppStore {
     ) async {
         guard let client = activeClient else { return }
         let epoch = profileEpoch
+        let targetId = sessionId ?? selectedSession?.id ?? anchorSession?.id
+        let targetTitle = sessions.first(where: { $0.id == targetId })?.title
+            ?? selectedSession?.title
+            ?? anchorSession?.title
+            ?? "chat activo"
+        let itemKey = trackerItems.first(where: { $0.id == itemId })?.key ?? itemId
+
+        if let targetId {
+            activeTaskDispatches[itemId] = ActiveTaskDispatch(
+                itemId: itemId,
+                sessionId: targetId,
+                sessionTitle: targetTitle,
+                dispatchedAt: Date()
+            )
+        }
+        showNotice("Enviando \(itemKey) a \(targetTitle)...")
         isBusy = true
         defer { if profileEpoch == epoch { isBusy = false } }
         do {
             try await client.dispatchTrackerItem(
-                itemId: itemId, sessionId: sessionId ?? selectedSession?.id, action: action
+                itemId: itemId, sessionId: targetId, action: action
             )
             guard profileEpoch == epoch else { return }
             hapticTrigger += 1
-            showNotice("Tarea \(itemId) despachada")
+            if action == nil {
+                _ = try? await client.transitionTrackerItem(itemId: itemId, status: "In Progress")
+            }
+            showNotice("Trabajando \(itemKey) en \(targetTitle)")
             await refreshAll()
         } catch {
-            if profileEpoch == epoch { errorBanner = error.localizedDescription }
+            if profileEpoch == epoch {
+                activeTaskDispatches.removeValue(forKey: itemId)
+                errorBanner = error.localizedDescription
+            }
         }
     }
 
@@ -588,174 +647,6 @@ public final class AppStore {
         }
     }
 
-    public func setAnchorSession(_ sessionId: String?) {
-        guard let idx = profiles.firstIndex(where: { $0.id == activeProfileId }) else { return }
-        profiles[idx].anchorSessionId = sessionId
-        persistProfiles()
-        syncWatchContext()
-    }
-
-    public func setTheme(_ next: AipaThemeId) {
-        themeId = next
-        themePreference = AipaThemePreference(rawValue: next.rawValue) ?? .auto
-        autoWeatherSummary = nil
-        defaults.set(next.rawValue, forKey: Self.themeKey)
-        defaults.set(themePreference.rawValue, forKey: Self.themePreferenceKey)
-        syncWatchContext()
-        syncLiveActivity()
-    }
-
-    public func setThemePreference(_ pref: AipaThemePreference) {
-        themePreference = pref
-        defaults.set(pref.rawValue, forKey: Self.themePreferenceKey)
-        if pref == .auto {
-            Task { await refreshAutoTheme(force: true) }
-        } else if let direct = AipaThemeId(rawValue: pref.rawValue) {
-            themeId = direct
-            autoWeatherSummary = nil
-            defaults.set(direct.rawValue, forKey: Self.themeKey)
-            syncWatchContext()
-            syncLiveActivity()
-        }
-    }
-
-    public func refreshAutoTheme(force: Bool = false) async {
-        guard themePreference == .auto else { return }
-        let resolved = await AutoThemeCoordinator.shared.resolve(forceRefresh: force)
-        guard themePreference == .auto else { return }
-        autoWeatherSummary = resolved.summary
-        if themeId != resolved.themeId {
-            themeId = resolved.themeId
-            defaults.set(resolved.themeId.rawValue, forKey: Self.themeKey)
-            syncWatchContext()
-            syncLiveActivity()
-        }
-    }
-
-    public func setTTSEnabled(_ enabled: Bool) {
-        ttsEnabled = enabled
-        defaults.set(enabled, forKey: Self.ttsKey)
-        if !enabled { SpeechSynthesizer.shared.stop() }
-    }
-
-    public func setReviewVoiceBeforeSend(_ enabled: Bool) {
-        reviewVoiceBeforeSend = enabled
-        defaults.set(enabled, forKey: Self.reviewVoiceKey)
-    }
-
-    public func saveQuickPrompts(_ next: [QuickPromptChip]) {
-        guard let profile = activeProfile else { return }
-        quickPrompts = next
-        if let data = try? JSONEncoder().encode(next) {
-            defaults.set(data, forKey: "\(Self.quickPromptsKey).\(profile.id)")
-        }
-    }
-
-    private func loadProfileQuickPrompts() {
-        guard let profile = activeProfile,
-              let data = defaults.data(forKey: "\(Self.quickPromptsKey).\(profile.id)"),
-              let decoded = try? JSONDecoder().decode([QuickPromptChip].self, from: data),
-              !decoded.isEmpty else {
-            quickPrompts = QuickPromptChip.defaults
-            return
-        }
-        quickPrompts = decoded
-    }
-
-    public func syncWatchContext() {
-        guard let profile = activeProfile else {
-            watchBridge.syncContext([
-                "profileId": "",
-                "brokerUrl": "",
-                "aipaToken": "",
-                "activeSessionId": "",
-                "activeSessionTitle": "AIPA",
-                "profile": "enterprise_safe",
-                "agentProvider": "copilot",
-                "trackerProvider": "none",
-                "themeId": themeId.rawValue,
-            ])
-            return
-        }
-        let token = keychain.loadToken(for: profile.id) ?? ""
-        watchBridge.syncContext([
-            "profileId": profile.id,
-            "brokerUrl": profile.brokerUrl,
-            "aipaToken": token,
-            "activeSessionId": anchorSession?.id ?? "",
-            "activeSessionTitle": anchorSession?.title ?? profile.assistantName,
-            "profile": profile.profile.rawValue,
-            "agentProvider": profile.agentProvider,
-            "trackerProvider": trackerProvider,
-            "themeId": themeId.rawValue,
-            "syncedAt": ISO8601DateFormatter().string(from: Date()),
-        ])
-    }
-
-    public func syncLiveActivity(isRecording: Bool = false, recordingStartedAt: Date? = nil) {
-        guard let profile = activeProfile else {
-            LiveActivityCoordinator.shared.endAll()
-            return
-        }
-        let running = sessions.filter(\.isRunning).count
-        let waiting = pendingApprovals.count
-        LiveActivityCoordinator.shared.syncState(
-            assistantName: profile.assistantName,
-            profileLabel: profile.profile.shortLabel,
-            themeId: themeId,
-            runningCount: running,
-            waitingCount: waiting,
-            isRecording: isRecording,
-            recordingStartedAt: recordingStartedAt
-        )
-    }
-
-    public func showNotice(_ text: String) {
-        statusNotice = text
-        Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 3_500_000_000)
-            if self?.statusNotice == text {
-                self?.statusNotice = nil
-            }
-        }
-    }
-
-    private func clearSessionState() {
-        profileEpoch = UUID()
-        pendingVoiceTrigger = false
-        LiveActivityCoordinator.shared.endAll()
-        SpeechSynthesizer.shared.stop()
-        previousStatuses.removeAll()
-        capabilities = nil
-        sessions = []
-        workspaces = []
-        trackerProvider = "none"
-        trackerItems = []
-        unreadNotificationsCount = 0
-        notificationHistory = []
-        notificationStatus = nil
-        selectedSessionId = nil
-        openTranscriptSessionId = nil
-        transcript = []
-        transcriptTotalCount = 0
-        transcriptHasMore = false
-        transcriptLiveRunning = false
-        transcriptCurrentAction = nil
-        isRefreshing = false
-        isBusy = false
-        errorBanner = nil
-        statusNotice = nil
-        completionBanner = nil
-        completionSessionId = nil
-        loadProfileQuickPrompts()
-    }
-
-    private func persistProfiles() {
-        if let data = try? JSONEncoder().encode(profiles) {
-            defaults.set(data, forKey: Self.profilesKey)
-        }
-        defaults.set(activeProfileId, forKey: Self.activeProfileKey)
-    }
 }
 
 public enum RootTab: String, CaseIterable, Identifiable {

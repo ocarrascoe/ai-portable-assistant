@@ -352,12 +352,19 @@ struct ProjectsView: View {
     }
 
     private func trackerRow(_ item: TrackerItem) -> some View {
-        let badgeColor = statusColor(for: item)
+        let dispatch = store.activeDispatch(for: item)
+        let badgeColor = dispatch != nil ? palette.working : statusColor(for: item)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Circle()
-                    .fill(badgeColor)
-                    .frame(width: 8, height: 8)
+                if dispatch != nil {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(palette.working)
+                } else {
+                    Circle()
+                        .fill(badgeColor)
+                        .frame(width: 8, height: 8)
+                }
 
                 Text(item.key)
                     .font(.caption.monospaced().bold())
@@ -365,7 +372,7 @@ struct ProjectsView: View {
 
                 Spacer()
 
-                Text(statusLabel(for: item))
+                Text(dispatch != nil ? "Trabajando" : statusLabel(for: item))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(badgeColor)
                     .padding(.horizontal, 8)
@@ -380,7 +387,19 @@ struct ProjectsView: View {
                 .lineLimit(3)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            if let desc = item.description, !desc.isEmpty {
+            if let dispatch {
+                HStack(spacing: 6) {
+                    Image(systemName: "bubble.left.and.text.bubble.right.fill")
+                        .font(.caption2)
+                    Text("En curso en \(dispatch.sessionTitle)")
+                        .font(.caption2.weight(.semibold))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(palette.working)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(palette.working.opacity(0.12), in: Capsule())
+            } else if let desc = item.description, !desc.isEmpty {
                 Text(desc)
                     .font(.caption)
                     .foregroundStyle(palette.textSecondary)
@@ -462,6 +481,41 @@ private struct TrackerDetailSheet: View {
                         RoundedRectangle(cornerRadius: 16)
                             .stroke(palette.border.opacity(0.75), lineWidth: 1)
                     )
+
+                    if let dispatch = store.activeDispatch(for: item) {
+                        Button {
+                            store.selectedSessionId = dispatch.sessionId
+                            store.openTranscriptSessionId = dispatch.sessionId
+                            store.selectedTab = .sessions
+                            dismiss()
+                        } label: {
+                            HStack(spacing: 10) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .tint(palette.working)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Trabajando ahora en esta tarea")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(palette.textPrimary)
+                                    Text("Abrir chat: \(dispatch.sessionTitle)")
+                                        .font(.caption)
+                                        .foregroundStyle(palette.working)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(palette.textSecondary)
+                            }
+                            .padding(14)
+                            .background(palette.working.opacity(0.14), in: .rect(cornerRadius: 14))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14)
+                                    .stroke(palette.working.opacity(0.45), lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
 
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Trabajar con el asistente")
