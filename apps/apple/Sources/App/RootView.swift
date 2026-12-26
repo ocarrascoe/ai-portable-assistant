@@ -66,6 +66,7 @@ struct RootView: View {
                 Tab("Chats", systemImage: "bubble.left.and.bubble.right.fill", value: RootTab.sessions) {
                     SessionsListView(store: store, recorder: recorder)
                 }
+                .badge(store.unreadSessions.count)
 
                 Tab("Proyectos", systemImage: "checklist", value: RootTab.projects) {
                     ProjectsView(store: store)
@@ -88,6 +89,7 @@ struct RootView: View {
 
                 SessionsListView(store: store, recorder: recorder)
                     .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right.fill") }
+                    .badge(store.unreadSessions.count)
                     .tag(RootTab.sessions)
 
                 ProjectsView(store: store)

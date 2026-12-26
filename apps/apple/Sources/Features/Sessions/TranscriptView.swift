@@ -163,6 +163,7 @@ struct TranscriptView: View {
                     }
                 }
                 .onAppear {
+                    store.markSessionRead(session.id)
                     DispatchQueue.main.async {
                         proxy.scrollTo("transcript-bottom", anchor: .bottom)
                     }

@@ -71,6 +71,35 @@ extension AppStore {
         }
     }
 
+    public func markSessionUnread(_ sessionId: String) {
+        if unreadSessions.markUnread(sessionId, currentlyOpenSessionId: openTranscriptSessionId) {
+            persistUnreadSessions()
+        }
+    }
+
+    public func markSessionRead(_ sessionId: String) {
+        if unreadSessions.markRead(sessionId) {
+            persistUnreadSessions()
+        }
+    }
+
+    func persistUnreadSessions() {
+        guard let profile = activeProfile else { return }
+        if let data = try? JSONEncoder().encode(unreadSessions) {
+            defaults.set(data, forKey: "\(Self.unreadSessionsKey).\(profile.id)")
+        }
+    }
+
+    func loadProfileUnreadSessions() {
+        guard let profile = activeProfile,
+              let data = defaults.data(forKey: "\(Self.unreadSessionsKey).\(profile.id)"),
+              let decoded = try? JSONDecoder().decode(UnreadSessionTracker.self, from: data) else {
+            unreadSessions = UnreadSessionTracker()
+            return
+        }
+        unreadSessions = decoded
+    }
+
     func loadProfileQuickPrompts() {
         guard let profile = activeProfile,
               let data = defaults.data(forKey: "\(Self.quickPromptsKey).\(profile.id)"),
@@ -168,6 +197,7 @@ extension AppStore {
         statusNotice = nil
         completionBanner = nil
         completionSessionId = nil
+        loadProfileUnreadSessions()
         loadProfileQuickPrompts()
     }
 

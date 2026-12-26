@@ -212,9 +212,15 @@ struct SessionsListView: View {
     }
 
     private func sessionRow(_ session: AgentSession, isAnchor: Bool) -> some View {
-        HStack(spacing: 12) {
+        let isUnread = store.unreadSessions.isUnread(session.id)
+        return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
+                    if isUnread {
+                        Circle()
+                            .fill(palette.speaking)
+                            .frame(width: 8, height: 8)
+                    }
                     if isAnchor {
                         Image(systemName: "anchor.circle.fill")
                             .font(.subheadline)
@@ -225,9 +231,17 @@ struct SessionsListView: View {
                             .foregroundStyle(palette.accentWarm)
                     }
                     Text(session.title)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.subheadline.weight(isUnread ? .bold : .semibold))
                         .foregroundStyle(palette.textPrimary)
                         .lineLimit(1)
+                    if isUnread {
+                        Text("Nueva")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(palette.speaking, in: Capsule())
+                    }
                 }
                 HStack(spacing: 6) {
                     if isAnchor {

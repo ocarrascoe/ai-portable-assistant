@@ -45,6 +45,7 @@ public final class AppStore {
     public var trackerItems: [TrackerItem] = []
     public var activeTaskDispatches: [String: ActiveTaskDispatch] = [:]
     public var unreadNotificationsCount: Int = 0
+    public var unreadSessions = UnreadSessionTracker()
     public var notificationHistory: [NotificationHistoryEntry] = []
     public var notificationStatus: NotificationStatusResponse?
 
@@ -88,6 +89,7 @@ public final class AppStore {
     static let ttsKey = "aipa_native_tts_v1"
     static let reviewVoiceKey = "aipa_native_review_voice_v1"
     static let homeShortcutKey = "aipa_native_home_shortcut_v1"
+    static let unreadSessionsKey = "aipa_native_unread_sessions_v1"
     static let quickPromptsKey = "aipa_native_quick_prompts_v1"
 
     public init() {
@@ -181,6 +183,7 @@ public final class AppStore {
         ttsEnabled = defaults.bool(forKey: Self.ttsKey)
         reviewVoiceBeforeSend = defaults.bool(forKey: Self.reviewVoiceKey)
         homeShortcutModuleId = defaults.string(forKey: Self.homeShortcutKey) ?? "media-remote"
+        loadProfileUnreadSessions()
         loadProfileQuickPrompts()
         if activeProfile == nil {
             showOnboarding = true
@@ -386,6 +389,7 @@ public final class AppStore {
                 }
                 guard profileEpoch == epoch else { return }
                 if openTranscriptSessionId != session.id {
+                    markSessionUnread(session.id)
                     completionBanner = "\(session.title): \(summary)"
                     completionSessionId = session.id
                     showNotice("Completado: \(session.title)")
