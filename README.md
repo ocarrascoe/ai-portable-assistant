@@ -2,7 +2,12 @@
 
 Portable mobile and wearable command center for local coding agents, built with a security-first Rust broker (`apps/broker-rs`), a loopback-only VS Code Language Model bridge (`extensions/vscode-aipa-bridge`), a native Swift 6 / SwiftUI Apple client (`apps/apple/`), and a maintenance Expo/React Native client (`apps/mobile/`).
 
-> **The idea behind AIPA**: It is **not** just a way to chat with an agent from your phone — it is a **minimal, simple starting base designed to build itself**. Once paired, you talk to your own agent from the app (or desktop) to add modules, redesign screens, automate workflows, and tailor the assistant to your exact life or work. Keep it minimal, or evolve it into whatever you need.
+> **The idea behind AIPA**: It is **not** just a way to chat with an agent from your phone — it is a **minimal, simple starting base designed to build itself**. Once paired, you talk to your own agent from the app (or desktop) to modify **anything** (themes, layout, modules, workflows, integrations) and evolve the assistant into whatever you need.
+
+![Example of a customized personal fork built on top of AIPA](docs/images/modules-example.jpg)
+*Example of a customized fork built on top of the minimal AIPA base — the base ships empty so you decide what to add.*
+
+> **Disclaimer & Liability**: This project is provided **"AS IS"**, without warranty of any kind. While reasonable best-effort security safeguards are included for the documented workflows, the author is **not responsible** for how you modify or deploy it, nor for any data exposure, misconfiguration, or compliance/security incidents in personal or organizational environments. Final security review, authorization, and responsibility rest solely with the user.
 
 ### Current Support Scope
 
