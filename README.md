@@ -105,6 +105,7 @@ Both **personal** and **organizational (`enterprise_safe`)** setups are flexible
 - [ROADMAP.md](ROADMAP.md) — Current support and upcoming milestones
 - [AGENTS.md](AGENTS.md) — Modularity, Zero-Emoji policy, and conventions
 - [docs/ONBOARDING.md](docs/ONBOARDING.md) — Setup flags, `.env` reference, and troubleshooting
+- [docs/FAQ.md](docs/FAQ.md) — Common issues, power/keep-awake commands, signing renewal, and quick checks
 - [docs/COPILOT_BRIDGE.md](docs/COPILOT_BRIDGE.md) — VS Code Copilot Bridge guide
 - [docs/BUILD_YOUR_ASSISTANT.md](docs/BUILD_YOUR_ASSISTANT.md) — Modular extensions and public vs private forks
 - [docs/SECURITY.md](docs/SECURITY.md) — Best-effort security safeguards and threat model
