@@ -7,6 +7,7 @@ struct NativeExtensionModule: Identifiable {
     let subtitle: String
     let icon: String
     let enterpriseSafe: Bool
+    var isPrivate: Bool = false
     let destination: @MainActor (AipaBrokerClient, AipaPalette) -> AnyView
 }
 

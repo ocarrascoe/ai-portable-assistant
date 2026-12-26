@@ -15,36 +15,35 @@ struct ModulesView: View {
         }
     }
 
+    private var publicModules: [NativeExtensionModule] {
+        activeModules.filter { !$0.isPrivate }
+    }
+
+    private var privateModules: [NativeExtensionModule] {
+        activeModules.filter(\.isPrivate)
+    }
+
     var body: some View {
         NavigationStack {
             List {
                 if let client = store.activeClient {
-                    if !activeModules.isEmpty {
+                    if !publicModules.isEmpty {
                         Section("Modulos activos") {
-                            ForEach(activeModules) { mod in
-                                NavigationLink {
-                                    mod.destination(client, palette)
-                                        .navigationTitle(mod.title)
-                                        .navigationBarTitleDisplayMode(.inline)
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        Image(systemName: mod.icon)
-                                            .font(.title3)
-                                            .foregroundStyle(palette.accentPrimary)
-                                            .frame(width: 28)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(mod.title)
-                                                .font(.subheadline.weight(.semibold))
-                                                .foregroundStyle(palette.textPrimary)
-                                            Text(mod.subtitle)
-                                                .font(.caption)
-                                                .foregroundStyle(palette.textSecondary)
-                                        }
-                                    }
-                                    .padding(.vertical, 3)
-                                }
-                                .listRowBackground(palette.card)
+                            ForEach(publicModules) { mod in
+                                moduleRow(mod, client: client)
                             }
+                        }
+                    }
+
+                    if !privateModules.isEmpty {
+                        Section {
+                            ForEach(privateModules) { mod in
+                                moduleRow(mod, client: client)
+                            }
+                        } header: {
+                            Label("Privados · Face ID", systemImage: "lock.shield.fill")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(palette.accentPrimary)
                         }
                     }
                 }
@@ -76,5 +75,36 @@ struct ModulesView: View {
                 }
             }
         }
+    }
+
+    private func moduleRow(_ mod: NativeExtensionModule, client: AipaBrokerClient) -> some View {
+        NavigationLink {
+            mod.destination(client, palette)
+                .navigationTitle(mod.title)
+                .navigationBarTitleDisplayMode(.inline)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: mod.icon)
+                    .font(.title3)
+                    .foregroundStyle(mod.isPrivate ? palette.accentWarm : palette.accentPrimary)
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(mod.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(palette.textPrimary)
+                    Text(mod.subtitle)
+                        .font(.caption)
+                        .foregroundStyle(palette.textSecondary)
+                }
+                Spacer()
+                if mod.isPrivate {
+                    Image(systemName: "faceid")
+                        .font(.caption)
+                        .foregroundStyle(palette.textSecondary)
+                }
+            }
+            .padding(.vertical, 3)
+        }
+        .listRowBackground(palette.card)
     }
 }

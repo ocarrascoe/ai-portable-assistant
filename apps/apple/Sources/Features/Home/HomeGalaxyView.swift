@@ -12,6 +12,7 @@ struct HomeGalaxyView: View {
     @State private var transcriptTarget: AgentSession?
     @State private var completionExpanded = false
     @State private var showQuickModule: NativeExtensionModule?
+    @State private var showBriefing = false
 
     private var palette: AipaPalette { store.palette }
 
@@ -101,6 +102,9 @@ struct HomeGalaxyView: View {
                             .padding(.horizontal, 20)
                         }
 
+                        briefingShortcutRow
+                            .padding(.horizontal, 20)
+
                         if !activeOrRecentSessions.isEmpty {
                             HomeActiveConversationsSection(
                                 items: activeOrRecentSessions,
@@ -176,6 +180,9 @@ struct HomeGalaxyView: View {
                             }
                     }
                 }
+            }
+            .sheet(isPresented: $showBriefing) {
+                MorningBriefingView(store: store)
             }
             .navigationDestination(isPresented: $showTranscript) {
                 if let target = transcriptTarget {
@@ -510,6 +517,34 @@ struct HomeGalaxyView: View {
             .animation(.easeInOut(duration: 0.2), value: recorder.isRecording)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private var briefingShortcutRow: some View {
+        let openTasks = store.trackerItems.filter { $0.bucket != .done }.count
+        let unreadCount = store.unreadSessions.count
+        return Button {
+            showBriefing = true
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "sun.horizon.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(palette.accentWarm)
+                Text("Resumen del dia")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.textPrimary)
+                Spacer()
+                Text("\(openTasks) tarea(s) · \(unreadCount) sin leer")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(palette.textSecondary)
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(palette.textSecondary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(palette.card.opacity(0.60), in: .rect(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
     }
 
     private var floatingComposer: some View {
