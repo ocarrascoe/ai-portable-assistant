@@ -562,6 +562,41 @@ public final class AppStore {
             .first
     }
 
+    public func dispatchTrackerItemWithNotes(
+        _ itemId: String,
+        sessionId: String,
+        text: String
+    ) async {
+        guard let client = activeClient else { return }
+        let epoch = profileEpoch
+        let itemKey = trackerItems.first(where: { $0.id == itemId })?.key ?? itemId
+        let targetTitle = sessions.first(where: { $0.id == sessionId })?.title ?? "chat activo"
+
+        activeTaskDispatches[itemId] = ActiveTaskDispatch(
+            itemId: itemId,
+            sessionId: sessionId,
+            sessionTitle: targetTitle,
+            dispatchedAt: Date()
+        )
+        showNotice("Enviando \(itemKey) a \(targetTitle)...")
+        isBusy = true
+        defer { if profileEpoch == epoch { isBusy = false } }
+        do {
+            try await client.sendMessage(sessionId: sessionId, message: text)
+            guard profileEpoch == epoch else { return }
+            hapticTrigger += 1
+            _ = try? await client.transitionTrackerItem(itemId: itemId, status: "In Progress")
+            showNotice("Trabajando \(itemKey) en \(targetTitle)")
+            await refreshTrackersOnly()
+            await refreshSessionsOnly()
+        } catch {
+            if profileEpoch == epoch {
+                activeTaskDispatches.removeValue(forKey: itemId)
+                errorBanner = error.localizedDescription
+            }
+        }
+    }
+
     public func dispatchTrackerItem(
         _ itemId: String,
         sessionId: String? = nil,

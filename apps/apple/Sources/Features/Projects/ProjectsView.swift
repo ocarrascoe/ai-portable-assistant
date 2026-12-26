@@ -552,8 +552,7 @@ private struct TrackerDetailSheet: View {
                                     Ajuste / instruccion adicional:
                                     \(extra)
                                     """
-                                    await store.sendMessage(to: target.id, text: combined)
-                                    store.showNotice("Enviada \(item.key) con notas a \(target.title)")
+                                    await store.dispatchTrackerItemWithNotes(item.id, sessionId: target.id, text: combined)
                                 } else {
                                     await store.dispatchTrackerItem(item.id)
                                 }
