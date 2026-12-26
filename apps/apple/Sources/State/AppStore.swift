@@ -318,6 +318,16 @@ public final class AppStore {
                 if notificationHistory != notifResp.items {
                     notificationHistory = notifResp.items
                 }
+                for entry in notifResp.items where !entry.read && !entry.conversationId.isEmpty {
+                    markSessionUnread(entry.conversationId)
+                }
+                if completionBanner == nil,
+                   let latestUnread = notifResp.items.first(where: {
+                       !$0.read && !$0.conversationId.isEmpty && $0.conversationId != openTranscriptSessionId
+                   }) {
+                    completionBanner = "\(latestUnread.title): \(latestUnread.summary)"
+                    completionSessionId = latestUnread.conversationId
+                }
             }
 
             await detectCompletions(client: client, sessions: fetchedSessions, epoch: epoch)

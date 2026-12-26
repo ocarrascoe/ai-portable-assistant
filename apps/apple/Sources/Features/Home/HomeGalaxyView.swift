@@ -39,13 +39,16 @@ struct HomeGalaxyView: View {
         let anchorId = store.anchorSession?.id
         let others = store.primarySessions.filter { $0.id != anchorId }
         let sorted = others.sorted { lhs, rhs in
+            let lUnread = store.unreadSessions.isUnread(lhs.id)
+            let rUnread = store.unreadSessions.isUnread(rhs.id)
+            if lUnread != rUnread { return lUnread }
             if lhs.isWaiting != rhs.isWaiting { return lhs.isWaiting }
             if lhs.isRunning != rhs.isRunning { return lhs.isRunning }
             return lhs.updatedAt > rhs.updatedAt
         }
-        let runningOrWaiting = sorted.filter { $0.isRunning || $0.isWaiting }
-        if !runningOrWaiting.isEmpty {
-            return Array(runningOrWaiting.prefix(5))
+        let highlighted = sorted.filter { $0.isRunning || $0.isWaiting || store.unreadSessions.isUnread($0.id) }
+        if !highlighted.isEmpty {
+            return Array(highlighted.prefix(5))
         }
         return Array(sorted.prefix(3))
     }
@@ -97,6 +100,7 @@ struct HomeGalaxyView: View {
                         if !activeOrRecentSessions.isEmpty {
                             HomeActiveConversationsSection(
                                 items: activeOrRecentSessions,
+                                unreadIds: store.unreadSessions.unreadIds,
                                 palette: palette,
                                 onSelect: { session in
                                     transcriptTarget = session

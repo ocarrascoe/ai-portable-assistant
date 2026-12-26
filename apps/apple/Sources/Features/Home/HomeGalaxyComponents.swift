@@ -91,20 +91,26 @@ struct HomeAnchorBar: View {
 
 struct HomeActiveConversationsSection: View {
     let items: [AgentSession]
+    let unreadIds: Set<String>
     let palette: AipaPalette
     let onSelect: (AgentSession) -> Void
     let onShowAll: () -> Void
 
     var body: some View {
         let runningCount = items.filter { $0.isRunning || $0.isWaiting }.count
+        let unreadCount = items.filter { unreadIds.contains($0.id) }.count
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Circle()
                     .fill(runningCount > 0 ? palette.working : palette.speaking)
                     .frame(width: 7, height: 7)
-                Text(runningCount > 0 ? "En ejecucion (\(runningCount))" : "Recientes")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(palette.textSecondary)
+                Text(
+                    runningCount > 0
+                        ? "En ejecucion (\(runningCount))"
+                        : (unreadCount > 0 ? "Sin leer (\(unreadCount))" : "Recientes")
+                )
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(palette.textSecondary)
                 Spacer()
                 Button("Ver todas", action: onShowAll)
                     .font(.caption.weight(.medium))
@@ -121,6 +127,7 @@ struct HomeActiveConversationsSection: View {
     }
 
     private func compactSessionRow(_ session: AgentSession) -> some View {
+        let isUnread = unreadIds.contains(session.id)
         let dotColor = session.isWaiting ? palette.waiting : (session.isRunning ? palette.working : palette.speaking)
         return Button {
             onSelect(session)
@@ -129,13 +136,23 @@ struct HomeActiveConversationsSection: View {
                 Circle()
                     .fill(dotColor)
                     .frame(width: 9, height: 9)
-                    .shadow(color: (session.isRunning || session.isWaiting) ? dotColor.opacity(0.65) : .clear, radius: 4)
+                    .shadow(color: (session.isRunning || session.isWaiting || isUnread) ? dotColor.opacity(0.65) : .clear, radius: 4)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(session.title)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(palette.textPrimary)
-                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(session.title)
+                            .font(.subheadline.weight(isUnread ? .bold : .medium))
+                            .foregroundStyle(palette.textPrimary)
+                            .lineLimit(1)
+                        if isUnread {
+                            Text("Nueva")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1)
+                                .background(palette.speaking, in: Capsule())
+                        }
+                    }
                     Text(
                         session.isWaiting
                             ? "Esperando aprobacion"
@@ -156,7 +173,7 @@ struct HomeActiveConversationsSection: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .background(palette.card.opacity(0.56), in: .rect(cornerRadius: 16))
+            .background(palette.card.opacity(isUnread ? 0.78 : 0.56), in: .rect(cornerRadius: 16))
         }
         .buttonStyle(.plain)
     }

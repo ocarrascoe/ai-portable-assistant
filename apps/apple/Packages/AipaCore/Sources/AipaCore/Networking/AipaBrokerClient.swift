@@ -203,6 +203,55 @@ public struct AipaBrokerClient: Sendable {
         )
     }
 
+    public struct RouteMessageResponse: Decodable, Sendable {
+        public let routed: Bool
+        public let matchedAlias: String?
+        public let targetSessionId: String
+        public let targetTitle: String
+        public let targetWorkspace: String
+        public let forwardedMessage: String
+        public let dispatched: Bool
+        public let reason: String
+
+        enum CodingKeys: String, CodingKey {
+            case routed
+            case matchedAlias = "matched_alias"
+            case targetSessionId = "target_session_id"
+            case targetTitle = "target_title"
+            case targetWorkspace = "target_workspace"
+            case forwardedMessage = "forwarded_message"
+            case dispatched
+            case reason
+        }
+    }
+
+    @discardableResult
+    public func routeMessage(
+        message: String,
+        anchorSessionId: String?,
+        model: String? = nil,
+        dryRun: Bool = false
+    ) async throws -> RouteMessageResponse {
+        struct Payload: Encodable {
+            let message: String
+            let anchorSessionId: String?
+            let model: String?
+            let dryRun: Bool
+
+            enum CodingKeys: String, CodingKey {
+                case message
+                case anchorSessionId = "anchor_session_id"
+                case model
+                case dryRun = "dry_run"
+            }
+        }
+        return try await requestJSON(
+            path: "/v1/agents/route",
+            method: "POST",
+            body: Payload(message: message, anchorSessionId: anchorSessionId, model: model, dryRun: dryRun)
+        )
+    }
+
     public func stopSession(sessionId: String) async throws {
         let enc = encodePathSegment(sessionId)
         let url = try makeURL(path: "/v1/agents/sessions/\(enc)/stop")
@@ -358,7 +407,7 @@ public struct AipaBrokerClient: Sendable {
 
     public func markNotificationsRead(conversationId: String? = nil) async throws {
         struct Payload: Encodable { let conversation_id: String? }
-        let url = try makeURL(path: "/v1/notifications/read")
+        let url = try makeURL(path: "/v1/notifications/history/read")
         let body = try JSONEncoder().encode(Payload(conversation_id: conversationId))
         _ = try await performRaw(authorizedRequest(url: url, method: "POST", contentType: "application/json", body: body))
     }

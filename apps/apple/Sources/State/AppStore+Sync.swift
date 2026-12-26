@@ -78,8 +78,26 @@ extension AppStore {
     }
 
     public func markSessionRead(_ sessionId: String) {
-        if unreadSessions.markRead(sessionId) {
+        let removedLocal = unreadSessions.markRead(sessionId)
+        if removedLocal {
             persistUnreadSessions()
+        }
+        if completionSessionId == sessionId {
+            completionBanner = nil
+            completionSessionId = nil
+        }
+        let hadUnreadNotif = notificationHistory.contains { !$0.read && $0.conversationId == sessionId }
+        if removedLocal || hadUnreadNotif, let client = activeClient {
+            let epoch = profileEpoch
+            Task {
+                try? await client.markNotificationsRead(conversationId: sessionId)
+                guard profileEpoch == epoch else { return }
+                if let notifResp = try? await client.notificationHistory(limit: 30),
+                   profileEpoch == epoch {
+                    unreadNotificationsCount = notifResp.unreadCount
+                    notificationHistory = notifResp.items
+                }
+            }
         }
     }
 
