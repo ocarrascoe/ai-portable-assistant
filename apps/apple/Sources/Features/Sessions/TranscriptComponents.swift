@@ -198,3 +198,130 @@ struct CameraCaptureView: UIViewControllerRepresentable {
     }
 }
 #endif
+
+struct PendingQuestionCard: View {
+    let interaction: PendingInteraction
+    let palette: AipaPalette
+    let lang: AppLanguage
+    let onAnswer: ([QuestionResponseItem]) -> Void
+    let onCancel: () -> Void
+
+    @State private var selectedByIndex: [Int: Set<String>] = [:]
+    @State private var customTextByIndex: [Int: String] = [:]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "questionmark.circle.fill")
+                    .foregroundStyle(palette.accentPrimary)
+                Text(lang.tr("Pregunta del agente", "Agent question"))
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(palette.accentPrimary)
+                Spacer()
+                Button(lang.tr("Omitir", "Skip"), action: onCancel)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.textSecondary)
+            }
+
+            ForEach(Array(interaction.questions.enumerated()), id: \.offset) { qIdx, q in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(q.question)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(palette.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    ForEach(q.options, id: \.self) { option in
+                        let isSelected = selectedByIndex[qIdx, default: []].contains(option)
+                        Button {
+                            if interaction.questions.count == 1 && !q.isMultiSelect {
+                                onAnswer([QuestionResponseItem(question: q.question, selectedOptions: [option])])
+                            } else if q.isMultiSelect {
+                                var set = selectedByIndex[qIdx, default: []]
+                                if set.contains(option) { set.remove(option) } else { set.insert(option) }
+                                selectedByIndex[qIdx] = set
+                            } else {
+                                selectedByIndex[qIdx] = [option]
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: q.isMultiSelect ? (isSelected ? "checkmark.square.fill" : "square") : (isSelected ? "largecircle.fill.circle" : "circle"))
+                                    .foregroundStyle(isSelected ? palette.accentPrimary : palette.textSecondary)
+                                Text(option)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(palette.textPrimary)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(isSelected ? palette.accentPrimary.opacity(0.16) : palette.elevated, in: .rect(cornerRadius: 10))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10)
+                                    .stroke(isSelected ? palette.accentPrimary : palette.border.opacity(0.7), lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    HStack(spacing: 8) {
+                        TextField(
+                            lang.tr("Otra respuesta...", "Write your own answer..."),
+                            text: Binding(
+                                get: { customTextByIndex[qIdx] ?? "" },
+                                set: { customTextByIndex[qIdx] = $0 }
+                            )
+                        )
+                        .font(.caption)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(palette.elevated, in: .rect(cornerRadius: 10))
+                        .foregroundStyle(palette.textPrimary)
+
+                        let typed = (customTextByIndex[qIdx] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        if interaction.questions.count == 1 && !q.isMultiSelect {
+                            Button {
+                                guard !typed.isEmpty else { return }
+                                onAnswer([QuestionResponseItem(question: q.question, writeIn: typed)])
+                            } label: {
+                                Image(systemName: "arrow.up.circle.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(typed.isEmpty ? palette.textSecondary : palette.accentPrimary)
+                            }
+                            .disabled(typed.isEmpty)
+                        }
+                    }
+                }
+            }
+
+            if interaction.questions.count > 1 || interaction.questions.contains(where: \.isMultiSelect) {
+                Button {
+                    let items: [QuestionResponseItem] = interaction.questions.enumerated().map { idx, q in
+                        let typed = (customTextByIndex[idx] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !typed.isEmpty {
+                            return QuestionResponseItem(question: q.question, writeIn: typed)
+                        }
+                        let selected = Array(selectedByIndex[idx, default: []])
+                        return QuestionResponseItem(question: q.question, selectedOptions: selected)
+                    }
+                    onAnswer(items)
+                } label: {
+                    Text(lang.tr("Enviar respuesta", "Submit answer"))
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity, minHeight: 38)
+                        .background(palette.accentPrimary, in: .rect(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.card, in: .rect(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(palette.accentPrimary.opacity(0.55), lineWidth: 1)
+        )
+    }
+}

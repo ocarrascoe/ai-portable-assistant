@@ -515,7 +515,8 @@ public final class AppStore {
         sessionId: String,
         interaction: PendingInteraction,
         approved: Bool,
-        denyReason: String? = nil
+        denyReason: String? = nil,
+        responses: [QuestionResponseItem]? = nil
     ) async {
         guard let client = activeClient, let profile = activeProfile else { return }
         let epoch = profileEpoch
@@ -540,7 +541,8 @@ public final class AppStore {
                 interactionId: interaction.id,
                 approved: approved,
                 denyReason: denyReason,
-                proof: proof
+                proof: proof,
+                responses: responses
             )
             guard profileEpoch == epoch else { return }
             hapticTrigger += 1

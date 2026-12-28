@@ -146,6 +146,42 @@ public struct CapabilitiesResponse: Codable, Sendable, Equatable {
     }
 }
 
+public struct PendingQuestion: Codable, Sendable, Equatable, Hashable {
+    public let question: String
+    public let options: [String]
+    public let isMultiSelect: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case question, options
+        case isMultiSelect = "is_multi_select"
+    }
+
+    public init(question: String, options: [String] = [], isMultiSelect: Bool = false) {
+        self.question = question
+        self.options = options
+        self.isMultiSelect = isMultiSelect
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        question = try c.decode(String.self, forKey: .question)
+        options = try c.decodeIfPresent([String].self, forKey: .options) ?? []
+        isMultiSelect = try c.decodeIfPresent(Bool.self, forKey: .isMultiSelect) ?? false
+    }
+}
+
+public struct QuestionResponseItem: Codable, Sendable, Equatable {
+    public let question: String
+    public let selected_options: [String]?
+    public let write_in: String?
+
+    public init(question: String, selectedOptions: [String]? = nil, writeIn: String? = nil) {
+        self.question = question
+        self.selected_options = selectedOptions
+        self.write_in = writeIn
+    }
+}
+
 public struct PendingInteraction: Codable, Sendable, Equatable, Hashable, Identifiable {
     public let id: String
     public let kind: String
@@ -159,9 +195,10 @@ public struct PendingInteraction: Codable, Sendable, Equatable, Hashable, Identi
     public let challengeNonce: String?
     public let challengeExpiresAt: String?
     public let options: [String]
+    public let questions: [PendingQuestion]
 
     enum CodingKeys: String, CodingKey {
-        case id, kind, title, description, command, preview, truncated, options
+        case id, kind, title, description, command, preview, truncated, options, questions
         case filePath = "file_path"
         case actionSha256 = "action_sha256"
         case challengeNonce = "challenge_nonce"
@@ -180,7 +217,8 @@ public struct PendingInteraction: Codable, Sendable, Equatable, Hashable, Identi
         actionSha256: String? = nil,
         challengeNonce: String? = nil,
         challengeExpiresAt: String? = nil,
-        options: [String] = []
+        options: [String] = [],
+        questions: [PendingQuestion] = []
     ) {
         self.id = id
         self.kind = kind
@@ -194,6 +232,7 @@ public struct PendingInteraction: Codable, Sendable, Equatable, Hashable, Identi
         self.challengeNonce = challengeNonce
         self.challengeExpiresAt = challengeExpiresAt
         self.options = options
+        self.questions = questions
     }
 
     public init(from decoder: Decoder) throws {
@@ -210,6 +249,7 @@ public struct PendingInteraction: Codable, Sendable, Equatable, Hashable, Identi
         challengeNonce = try c.decodeIfPresent(String.self, forKey: .challengeNonce)
         challengeExpiresAt = try c.decodeIfPresent(String.self, forKey: .challengeExpiresAt)
         options = try c.decodeIfPresent([String].self, forKey: .options) ?? []
+        questions = try c.decodeIfPresent([PendingQuestion].self, forKey: .questions) ?? []
     }
 }
 

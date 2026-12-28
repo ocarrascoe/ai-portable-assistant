@@ -64,14 +64,39 @@ struct TranscriptView: View {
     var body: some View {
         VStack(spacing: 0) {
             if !liveSession.pendingInteractions.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 10) {
-                        ForEach(liveSession.pendingInteractions) { interaction in
+                VStack(spacing: 8) {
+                    ForEach(liveSession.pendingInteractions) { interaction in
+                        if interaction.kind == "ask_question", !interaction.questions.isEmpty {
+                            PendingQuestionCard(
+                                interaction: interaction,
+                                palette: palette,
+                                lang: store.language,
+                                onAnswer: { responses in
+                                    Task {
+                                        await store.respondToInteraction(
+                                            sessionId: session.id,
+                                            interaction: interaction,
+                                            approved: true,
+                                            responses: responses
+                                        )
+                                    }
+                                },
+                                onCancel: {
+                                    Task {
+                                        await store.respondToInteraction(
+                                            sessionId: session.id,
+                                            interaction: interaction,
+                                            approved: false
+                                        )
+                                    }
+                                }
+                            )
+                        } else {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(interaction.title)
                                     .font(.caption.bold())
                                     .foregroundStyle(palette.waiting)
-                                    .lineLimit(1)
+                                    .lineLimit(2)
                                 HStack(spacing: 8) {
                                     Button(store.language.tr("Rechazar", "Deny")) {
                                         Task { await store.respondToInteraction(sessionId: session.id, interaction: interaction, approved: false) }
@@ -88,14 +113,14 @@ struct TranscriptView: View {
                                 }
                             }
                             .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .background(palette.card, in: .rect(cornerRadius: 12))
                             .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.waiting.opacity(0.6), lineWidth: 1))
                         }
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
                 }
-                .scrollIndicators(.hidden)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
                 .background(palette.background)
             }
 

@@ -288,18 +288,26 @@ public struct AipaBrokerClient: Sendable {
         interactionId: String,
         approved: Bool,
         denyReason: String? = nil,
-        proof: ApprovalProof? = nil
+        proof: ApprovalProof? = nil,
+        responses: [QuestionResponseItem]? = nil
     ) async throws {
         struct Payload: Encodable {
             let interaction_id: String
             let approved: Bool
             let deny_reason: String?
             let approval_proof: ApprovalProof?
+            let responses: [QuestionResponseItem]?
         }
         let enc = encodePathSegment(sessionId)
         let url = try makeURL(path: "/v1/agents/sessions/\(enc)/interactions/respond")
         let body = try JSONEncoder().encode(
-            Payload(interaction_id: interactionId, approved: approved, deny_reason: denyReason, approval_proof: proof)
+            Payload(
+                interaction_id: interactionId,
+                approved: approved,
+                deny_reason: denyReason,
+                approval_proof: proof,
+                responses: responses
+            )
         )
         _ = try await performRaw(authorizedRequest(url: url, method: "POST", contentType: "application/json", body: body))
     }
