@@ -99,6 +99,16 @@ struct SessionsListView: View {
                     }
                     .accessibilityLabel(showArchived ? store.language.tr("Mostrar activas", "Show active") : store.language.tr("Mostrar archivadas", "Show archived"))
                 }
+                if !store.unreadSessions.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            store.markAllSessionsRead()
+                        } label: {
+                            Image(systemName: "checkmark.circle")
+                        }
+                        .accessibilityLabel(store.language.tr("Marcar todas como leidas", "Mark all as read"))
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showCreateSheet = true
@@ -138,6 +148,7 @@ struct SessionsListView: View {
         let isAnchor = session.id == store.anchorSession?.id
         return Button {
             store.selectedSessionId = session.id
+            store.markSessionRead(session.id)
             navSession = session
         } label: {
             sessionRow(session, isAnchor: isAnchor)

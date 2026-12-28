@@ -29,6 +29,15 @@ public struct UnreadSessionTracker: Sendable, Equatable, Codable {
         unreadIds.remove(sessionId) != nil
     }
 
+    /// Removes IDs that no longer belong to visible primary sessions (e.g. archived, deleted, or subagent).
+    @discardableResult
+    public mutating func prune(keeping validIds: Set<String>) -> Bool {
+        let next = unreadIds.intersection(validIds)
+        guard next != unreadIds else { return false }
+        unreadIds = next
+        return true
+    }
+
     public mutating func clearAll() {
         unreadIds.removeAll()
     }

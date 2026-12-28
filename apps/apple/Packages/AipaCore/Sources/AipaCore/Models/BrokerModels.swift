@@ -451,7 +451,7 @@ public struct NotificationHistoryEntry: Codable, Sendable, Equatable, Identifiab
     public let kind: String
     public let summary: String
     public let createdAt: String
-    public let read: Bool
+    public var read: Bool
 
     enum CodingKeys: String, CodingKey {
         case id, title, workspace, kind, summary, read

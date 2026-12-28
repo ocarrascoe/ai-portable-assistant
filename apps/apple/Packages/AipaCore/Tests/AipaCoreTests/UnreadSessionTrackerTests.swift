@@ -48,4 +48,21 @@ final class UnreadSessionTrackerTests: XCTestCase {
         XCTAssertTrue(restored.isUnread("chat-nj"))
         XCTAssertFalse(restored.isUnread("chat-kb"))
     }
+
+    func testPrunesDeletedOrArchivedSessions() {
+        var tracker = UnreadSessionTracker()
+        tracker.markUnread("visible-1", currentlyOpenSessionId: nil)
+        tracker.markUnread("archived-2", currentlyOpenSessionId: nil)
+        tracker.markUnread("deleted-3", currentlyOpenSessionId: nil)
+        tracker.markUnread("test", currentlyOpenSessionId: nil)
+
+        XCTAssertTrue(tracker.prune(keeping: ["visible-1"]))
+        XCTAssertEqual(tracker.count, 1)
+        XCTAssertTrue(tracker.isUnread("visible-1"))
+        XCTAssertFalse(tracker.isUnread("archived-2"))
+        XCTAssertFalse(tracker.isUnread("deleted-3"))
+        XCTAssertFalse(tracker.isUnread("test"))
+        // Idempotent second prune
+        XCTAssertFalse(tracker.prune(keeping: ["visible-1"]))
+    }
 }

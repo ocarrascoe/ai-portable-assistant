@@ -87,7 +87,15 @@ extension AppStore {
 
     public func markSessionRead(_ sessionId: String) {
         let removedLocal = unreadSessions.markRead(sessionId)
-        if removedLocal {
+        var hadUnreadNotif = false
+        for idx in notificationHistory.indices where !notificationHistory[idx].read && notificationHistory[idx].conversationId == sessionId {
+            notificationHistory[idx].read = true
+            hadUnreadNotif = true
+        }
+        if hadUnreadNotif {
+            unreadNotificationsCount = notificationHistory.filter { !$0.read }.count
+        }
+        if removedLocal || hadUnreadNotif {
             persistUnreadSessions()
             syncAppIconBadge()
         }
@@ -95,11 +103,34 @@ extension AppStore {
             completionBanner = nil
             completionSessionId = nil
         }
-        let hadUnreadNotif = notificationHistory.contains { !$0.read && $0.conversationId == sessionId }
         if removedLocal || hadUnreadNotif, let client = activeClient {
             let epoch = profileEpoch
             Task {
                 try? await client.markNotificationsRead(conversationId: sessionId)
+                guard profileEpoch == epoch else { return }
+                if let notifResp = try? await client.notificationHistory(limit: 30),
+                   profileEpoch == epoch {
+                    unreadNotificationsCount = notifResp.unreadCount
+                    notificationHistory = notifResp.items
+                }
+            }
+        }
+    }
+
+    public func markAllSessionsRead() {
+        unreadSessions.clearAll()
+        for idx in notificationHistory.indices where !notificationHistory[idx].read {
+            notificationHistory[idx].read = true
+        }
+        unreadNotificationsCount = 0
+        completionBanner = nil
+        completionSessionId = nil
+        persistUnreadSessions()
+        syncAppIconBadge()
+        if let client = activeClient {
+            let epoch = profileEpoch
+            Task {
+                try? await client.markNotificationsRead(conversationId: nil)
                 guard profileEpoch == epoch else { return }
                 if let notifResp = try? await client.notificationHistory(limit: 30),
                    profileEpoch == epoch {

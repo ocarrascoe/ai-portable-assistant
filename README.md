@@ -2,7 +2,9 @@
 
 Minimal, security-minded mobile and wearable command center for local coding agents: a Rust broker (`apps/broker-rs`), a loopback VS Code Copilot bridge (`extensions/vscode-aipa-bridge`), a native Swift 6 / SwiftUI Apple client (`apps/apple/`), and a maintenance Expo/React Native client (`apps/mobile/`).
 
-> **Why AIPA?** It is **not** just a mobile chat wrapper — it is a **minimal starting base designed to build itself**. Once paired, talk to your own agent to modify **anything** (themes, layouts, modules, trackers, workflows) and evolve it into the assistant you want.
+> **Why AIPA?** Connect directly to the coding agents you already subscribe to and know (**Antigravity**, **GitHub Copilot**, **Claude Code**, **Codex**, or custom) using your own machine with minimal overhead — and turn your phone into the bridge for software built **specifically for you**.
+>
+> Tired of bloated apps that do too much, or tools that almost fit your workflow? Stuck in corporate **Jira**, or wishing **Notion** worked your way? **Build your own tracker, your own workspace, or fork an open-source app** (like a fitness tracker) and wire it right in as a module. Keep only what matters to you, change anything you dislike, and iterate constantly. Not every piece of software needs to be shared — sometimes a tool made just for you is the point.
 
 ![Example of a customized personal fork built on top of AIPA](docs/images/modules-example.jpg)
 *Example of a customized fork built on the minimal AIPA base — the base ships with no pre-installed extension modules so you decide what to build.*
