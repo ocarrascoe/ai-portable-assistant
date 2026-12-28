@@ -29,12 +29,14 @@ struct MarkdownMessageView: View {
                     inlineText(text)
                         .font(headingFont(level))
                         .foregroundStyle(isUser ? .black : palette.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, level <= 2 ? 4 : 2)
 
                 case .paragraph(let text):
                     inlineText(text)
                         .font(.subheadline)
                         .foregroundStyle(primaryColor)
+                        .fixedSize(horizontal: false, vertical: true)
 
                 case .bullet(let text):
                     HStack(alignment: .top, spacing: 7) {
@@ -45,6 +47,7 @@ struct MarkdownMessageView: View {
                         inlineText(text)
                             .font(.subheadline)
                             .foregroundStyle(primaryColor)
+                            .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
@@ -56,6 +59,7 @@ struct MarkdownMessageView: View {
                         inlineText(text)
                             .font(.subheadline)
                             .foregroundStyle(primaryColor)
+                            .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
@@ -67,6 +71,7 @@ struct MarkdownMessageView: View {
                         inlineText(text)
                             .font(.subheadline.italic())
                             .foregroundStyle(secondaryColor)
+                            .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -87,6 +92,7 @@ struct MarkdownMessageView: View {
             }
         }
         .textSelection(.enabled)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func headingFont(_ level: Int) -> Font {

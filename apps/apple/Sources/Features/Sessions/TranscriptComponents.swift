@@ -94,6 +94,7 @@ struct TranscriptBubble: View {
                 RoundedRectangle(cornerRadius: 14)
                     .stroke(message.isUser ? Color.clear : palette.border, lineWidth: 1)
             )
+            .fixedSize(horizontal: false, vertical: true)
             if !message.isUser { Spacer(minLength: 32) }
         }
     }
