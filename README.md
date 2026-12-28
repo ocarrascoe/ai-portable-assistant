@@ -110,3 +110,11 @@ Both **personal** and **organizational (`enterprise_safe`)** setups are flexible
 - [docs/BUILD_YOUR_ASSISTANT.md](docs/BUILD_YOUR_ASSISTANT.md) — Modular extensions and public vs private forks
 - [docs/SECURITY.md](docs/SECURITY.md) — Best-effort security safeguards and threat model
 - [docs/IT_SECURITY_CHECKLIST.md](docs/IT_SECURITY_CHECKLIST.md) — Organizational review checklist
+
+---
+
+## License
+
+Licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** — see [LICENSE](LICENSE).
+
+Any distributed or network-hosted derivative work must remain open source under the same license. Personal, non-distributed forks for your own devices remain unaffected.
