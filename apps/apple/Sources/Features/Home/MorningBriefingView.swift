@@ -38,34 +38,34 @@ struct MorningBriefingView: View {
                         HStack {
                             Image(systemName: "shield.lefthalf.filled")
                                 .foregroundStyle(palette.waiting)
-                            Text("\(store.pendingApprovals.count) aprobacion(es) pendiente(s)")
+                            Text(store.language.tr("\(store.pendingApprovals.count) aprobacion(es) pendiente(s)", "\(store.pendingApprovals.count) pending approval(s)"))
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(palette.textPrimary)
                         }
                         .listRowBackground(palette.card)
                     } header: {
-                        Text("Requiere tu atencion")
+                        Text(store.language.tr("Requiere tu atencion", "Needs your attention"))
                     }
                 }
 
                 if !runningSessions.isEmpty {
-                    Section("En ejecucion ahora") {
+                    Section(store.language.tr("En ejecucion ahora", "Running now")) {
                         ForEach(runningSessions) { session in
-                            sessionButton(session, badge: session.isWaiting ? "Espera" : "Activa", color: session.isWaiting ? palette.waiting : palette.working)
+                            sessionButton(session, badge: session.isWaiting ? store.language.tr("Espera", "Waiting") : store.language.tr("Activa", "Active"), color: session.isWaiting ? palette.waiting : palette.working)
                         }
                     }
                 }
 
                 if !unreadSessions.isEmpty {
-                    Section("Respuestas sin leer") {
+                    Section(store.language.tr("Respuestas sin leer", "Unread replies")) {
                         ForEach(unreadSessions) { session in
-                            sessionButton(session, badge: "Nueva", color: palette.speaking)
+                            sessionButton(session, badge: store.language.tr("Nueva", "New"), color: palette.speaking)
                         }
                     }
                 }
 
                 if !unreadNotifications.isEmpty {
-                    Section("Alertas recientes") {
+                    Section(store.language.tr("Alertas recientes", "Recent alerts")) {
                         ForEach(unreadNotifications.prefix(6)) { entry in
                             Button {
                                 if !entry.conversationId.isEmpty {
@@ -93,7 +93,7 @@ struct MorningBriefingView: View {
                 }
 
                 if !pendingByProject.isEmpty {
-                    Section("Tareas abiertas por proyecto") {
+                    Section(store.language.tr("Tareas abiertas por proyecto", "Open tasks by project")) {
                         ForEach(pendingByProject, id: \.project) { group in
                             Button {
                                 store.selectedTab = .projects
@@ -105,7 +105,7 @@ struct MorningBriefingView: View {
                                             Text(group.project)
                                                 .font(.subheadline.weight(.bold))
                                                 .foregroundStyle(palette.accentPrimary)
-                                            Text("\(group.count) abierta(s)")
+                                            Text(store.language.tr("\(group.count) abierta(s)", "\(group.count) open"))
                                                 .font(.caption2.weight(.semibold))
                                                 .foregroundStyle(palette.textSecondary)
                                                 .padding(.horizontal, 6)
@@ -131,7 +131,7 @@ struct MorningBriefingView: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(palette.background)
-            .navigationTitle("Resumen del dia")
+            .navigationTitle(store.language.tr("Resumen del dia", "Morning briefing"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -140,10 +140,10 @@ struct MorningBriefingView: View {
                     } label: {
                         Image(systemName: "speaker.wave.2.fill")
                     }
-                    .accessibilityLabel("Escuchar resumen")
+                    .accessibilityLabel(store.language.tr("Escuchar resumen", "Listen to briefing"))
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Listo") { dismiss() }
+                    Button(store.language.tr("Listo", "Done")) { dismiss() }
                 }
             }
             .refreshable { await store.refreshAll() }
@@ -154,9 +154,9 @@ struct MorningBriefingView: View {
         let openTasks = store.trackerItems.filter { $0.bucket != .done }.count
         return Section {
             HStack(spacing: 12) {
-                statPill(value: runningSessions.count, label: "Activas", color: palette.working)
-                statPill(value: unreadSessions.count, label: "Sin leer", color: palette.speaking)
-                statPill(value: openTasks, label: "Tareas", color: palette.accentPrimary)
+                statPill(value: runningSessions.count, label: store.language.tr("Activas", "Active"), color: palette.working)
+                statPill(value: unreadSessions.count, label: store.language.tr("Sin leer", "Unread"), color: palette.speaking)
+                statPill(value: openTasks, label: store.language.tr("Tareas", "Tasks"), color: palette.accentPrimary)
             }
             .padding(.vertical, 4)
             .listRowBackground(Color.clear)
@@ -210,6 +210,9 @@ struct MorningBriefingView: View {
 
     private var spokenSummary: String {
         let openTasks = store.trackerItems.filter { $0.bucket != .done }.count
-        return "Resumen de \(store.assistantName). \(runningSessions.count) sesiones activas, \(unreadSessions.count) chats sin leer, \(store.pendingApprovals.count) aprobaciones pendientes y \(openTasks) tareas abiertas en \(pendingByProject.count) proyectos."
+        return store.language.tr(
+            "Resumen de \(store.assistantName). \(runningSessions.count) sesiones activas, \(unreadSessions.count) chats sin leer, \(store.pendingApprovals.count) aprobaciones pendientes y \(openTasks) tareas abiertas en \(pendingByProject.count) proyectos.",
+            "Briefing for \(store.assistantName). \(runningSessions.count) active sessions, \(unreadSessions.count) unread chats, \(store.pendingApprovals.count) pending approvals, and \(openTasks) open tasks across \(pendingByProject.count) projects."
+        )
     }
 }

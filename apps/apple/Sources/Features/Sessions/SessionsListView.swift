@@ -97,7 +97,7 @@ struct SessionsListView: View {
                     } label: {
                         Image(systemName: showArchived ? "tray.full.fill" : "archivebox")
                     }
-                    .accessibilityLabel(showArchived ? "Mostrar activas" : "Mostrar archivadas")
+                    .accessibilityLabel(showArchived ? store.language.tr("Mostrar activas", "Show active") : store.language.tr("Mostrar archivadas", "Show archived"))
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -105,15 +105,15 @@ struct SessionsListView: View {
                     } label: {
                         Image(systemName: "plus")
                     }
-                    .accessibilityLabel("Nueva conversacion")
+                    .accessibilityLabel(store.language.tr("Nueva conversacion", "New conversation"))
                 }
             }
             .overlay {
                 if filteredSessions.isEmpty {
                     ContentUnavailableView(
-                        showArchived ? "Sin archivadas" : "Sin conversaciones",
+                        showArchived ? store.language.tr("Sin archivadas", "No archived chats") : store.language.tr("Sin conversaciones", "No conversations"),
                         systemImage: "bubble.left.and.bubble.right",
-                        description: Text("Crea una conversacion nueva o refresca para sincronizar con el broker.")
+                        description: Text(store.language.tr("Crea una conversacion nueva o refresca para sincronizar con el broker.", "Create a new conversation or refresh to sync with the broker."))
                     )
                 }
             }
@@ -147,9 +147,9 @@ struct SessionsListView: View {
             if !session.archived {
                 Button {
                     store.setAnchorSession(session.id)
-                    store.showNotice("Ancla: \(session.title)")
+                    store.showNotice(store.language.tr("Ancla: \(session.title)", "Anchor: \(session.title)"))
                 } label: {
-                    Label("Ancla", systemImage: "anchor.circle.fill")
+                    Label(store.language.tr("Ancla", "Anchor"), systemImage: "anchor.circle.fill")
                 }
                 .tint(palette.accentPrimary)
             }
@@ -159,7 +159,7 @@ struct SessionsListView: View {
                 Task { await toggleArchive(session) }
             } label: {
                 Label(
-                    session.archived ? "Restaurar" : "Archivar",
+                    session.archived ? store.language.tr("Restaurar", "Restore") : store.language.tr("Archivar", "Archive"),
                     systemImage: session.archived ? "tray.and.arrow.up" : "archivebox"
                 )
             }
@@ -168,7 +168,7 @@ struct SessionsListView: View {
                     Task { await togglePin(session) }
                 } label: {
                     Label(
-                        session.pinned ? "Soltar" : "Fijar",
+                        session.pinned ? store.language.tr("Soltar", "Unpin") : store.language.tr("Fijar", "Pin"),
                         systemImage: session.pinned ? "pin.slash" : "pin"
                     )
                 }
@@ -179,10 +179,10 @@ struct SessionsListView: View {
             if !session.archived {
                 Button {
                     store.setAnchorSession(session.id)
-                    store.showNotice("Ancla: \(session.title)")
+                    store.showNotice(store.language.tr("Ancla: \(session.title)", "Anchor: \(session.title)"))
                 } label: {
                     Label(
-                        isAnchor ? "Ya es el ancla" : "Establecer como ancla",
+                        isAnchor ? store.language.tr("Ya es el ancla", "Already anchor") : store.language.tr("Establecer como ancla", "Set as anchor"),
                         systemImage: "anchor.circle.fill"
                     )
                 }
@@ -192,7 +192,7 @@ struct SessionsListView: View {
                     Task { await togglePin(session) }
                 } label: {
                     Label(
-                        session.pinned ? "Quitar fijado" : "Fijar conversacion",
+                        session.pinned ? store.language.tr("Quitar fijado", "Unpin conversation") : store.language.tr("Fijar conversacion", "Pin conversation"),
                         systemImage: session.pinned ? "pin.slash" : "pin.fill"
                     )
                 }
@@ -204,7 +204,7 @@ struct SessionsListView: View {
                 Task { await toggleArchive(session) }
             } label: {
                 Label(
-                    session.archived ? "Restaurar conversacion" : "Archivar conversacion",
+                    session.archived ? store.language.tr("Restaurar conversacion", "Restore conversation") : store.language.tr("Archivar conversacion", "Archive conversation"),
                     systemImage: session.archived ? "tray.and.arrow.up" : "archivebox"
                 )
             }
@@ -235,7 +235,7 @@ struct SessionsListView: View {
                         .foregroundStyle(palette.textPrimary)
                         .lineLimit(1)
                     if isUnread {
-                        Text("Nueva")
+                        Text(store.language.tr("Nueva", "New"))
                             .font(.caption2.weight(.bold))
                             .foregroundStyle(.black)
                             .padding(.horizontal, 6)
@@ -245,14 +245,14 @@ struct SessionsListView: View {
                 }
                 HStack(spacing: 6) {
                     if isAnchor {
-                        Text("Ancla")
+                        Text(store.language.tr("Ancla", "Anchor"))
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(palette.accentPrimary)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1)
                             .background(palette.accentPrimary.opacity(0.14), in: Capsule())
                     } else if session.pinned {
-                        Text("Fijada")
+                        Text(store.language.tr("Fijada", "Pinned"))
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(palette.accentWarm)
                             .padding(.horizontal, 6)
@@ -328,31 +328,31 @@ private struct CreateSessionSheet: View {
             Form {
                 Section("Workspace") {
                     if store.workspaces.isEmpty {
-                        TextField("/ruta/al/workspace", text: $selectedWorkspace)
+                        TextField(store.language.tr("/ruta/al/workspace", "/path/to/workspace"), text: $selectedWorkspace)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                     } else {
-                        Picker("Proyecto", selection: $selectedWorkspace) {
+                        Picker(store.language.tr("Proyecto", "Project"), selection: $selectedWorkspace) {
                             ForEach(store.workspaces) { ws in
                                 Text(ws.name).tag(ws.path)
                             }
                         }
                     }
                 }
-                Section("Detalles") {
-                    TextField("Titulo (opcional)", text: $title)
-                    TextField("Primer mensaje (opcional)", text: $prompt, axis: .vertical)
+                Section(store.language.tr("Detalles", "Details")) {
+                    TextField(store.language.tr("Titulo (opcional)", "Title (optional)"), text: $title)
+                    TextField(store.language.tr("Primer mensaje (opcional)", "First message (optional)"), text: $prompt, axis: .vertical)
                         .lineLimit(2...5)
                 }
             }
-            .navigationTitle("Nueva conversacion")
+            .navigationTitle(store.language.tr("Nueva conversacion", "New conversation"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancelar") { dismiss() }
+                    Button(store.language.tr("Cancelar", "Cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Crear") {
+                    Button(store.language.tr("Crear", "Create")) {
                         Task { await create() }
                     }
                     .disabled(isCreating || selectedWorkspace.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

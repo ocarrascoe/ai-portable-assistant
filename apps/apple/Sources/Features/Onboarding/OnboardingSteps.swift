@@ -10,21 +10,22 @@ struct OnboardingIdentityStep: View {
     @Binding var selectedAgents: Set<AgentProviderId>
     @Binding var targetDevices: Set<String>
     let palette: AipaPalette
+    let lang: AppLanguage
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("1. Identidad y entorno")
+            Text(lang.tr("1. Identidad y entorno", "1. Identity & environment"))
                 .font(.title2.bold())
                 .foregroundStyle(palette.textPrimary)
-            Text("Define el nombre de tu asistente, el perfil de seguridad y que agentes usaras.")
+            Text(lang.tr("Define el nombre de tu asistente, el perfil de seguridad y que agentes usaras.", "Set your assistant's name, security profile, and which agents to connect."))
                 .font(.subheadline)
                 .foregroundStyle(palette.textSecondary)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("Nombre del asistente")
+                Text(lang.tr("Nombre del asistente", "Assistant name"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(palette.textSecondary)
-                TextField("Ej. YourNameBot o NicknameBot", text: $assistantName)
+                TextField(lang.tr("Ej. YourNameBot o NicknameBot", "e.g. YourNameBot or NicknameBot"), text: $assistantName)
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
                     .padding(12)
@@ -34,28 +35,31 @@ struct OnboardingIdentityStep: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Perfil de seguridad")
+                Text(lang.tr("Perfil de seguridad", "Security profile"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(palette.textSecondary)
-                Picker("Perfil", selection: $profileMode) {
-                    Text("Personal").tag(SecurityProfile.personal)
-                    Text("Empresa Seguro").tag(SecurityProfile.enterpriseSafe)
+                Picker(lang.tr("Perfil", "Profile"), selection: $profileMode) {
+                    Text(lang.tr("Personal", "Personal")).tag(SecurityProfile.personal)
+                    Text(lang.tr("Empresa", "Enterprise")).tag(SecurityProfile.enterpriseSafe)
                 }
                 .pickerStyle(.segmented)
                 Text(
                     profileMode == .enterpriseSafe
-                        ? "Restringe integraciones, exige aprobaciones firmadas y oculta detalles en notificaciones."
-                        : "Permite mas integraciones y notificaciones con detalles. No lo uses para datos corporativos."
+                        ? lang.tr("Exige aprobaciones firmadas y oculta detalles en notificaciones.", "Requires signed approvals and redacts details in push notifications.")
+                        : lang.tr("Permite notificaciones con detalles. Ajustalo segun tus politicas de uso.", "Allows detailed notifications. Adjust to match your usage policies.")
                 )
                 .font(.caption)
                 .foregroundStyle(palette.textSecondary)
-                Text("Los perfiles no aislan procesos del mismo usuario de macOS. No mezcles datos corporativos y personales con esta funcion todavia. Agentes, trackers y notificaciones pueden enviar datos a sus proveedores. Para una separacion mas fuerte se necesitan controles del sistema y la autorizacion que corresponda.")
+                Text(lang.tr(
+                    "Los perfiles no aislan procesos del mismo usuario de macOS. Agentes, trackers y notificaciones pueden enviar datos a sus proveedores. Para una separacion estricta usa cuentas o equipos separados.",
+                    "Profiles do not isolate processes under the same macOS user. Agents, trackers, and notifications may send data to their providers. Use separate OS accounts or machines for strict isolation."
+                ))
                     .font(.caption)
                     .foregroundStyle(palette.textSecondary)
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Agentes disponibles (seleccion multiple)")
+                Text(lang.tr("Agentes disponibles (seleccion multiple)", "Available agents (multi-select)"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(palette.textSecondary)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 8)], spacing: 8) {
@@ -90,7 +94,7 @@ struct OnboardingIdentityStep: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Dispositivos Apple")
+                Text(lang.tr("Dispositivos Apple", "Apple devices"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(palette.textSecondary)
                 HStack(spacing: 8) {
@@ -125,28 +129,29 @@ struct OnboardingConnectStep: View {
     @Binding var pairingCode: String
     @Binding var showMacCommands: Bool
     let palette: AipaPalette
+    let lang: AppLanguage
     let onApplyURI: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("2. Conecta tu broker")
+            Text(lang.tr("2. Conecta tu broker", "2. Connect your broker"))
                 .font(.title2.bold())
                 .foregroundStyle(palette.textPrimary)
-            Text("Pega el URI aipa://pair de tu Mac o introduce URL HTTPS y token manualmente.")
+            Text(lang.tr("Pega el URI aipa://pair de tu Mac o introduce URL HTTPS y token manualmente.", "Paste the aipa://pair URI from your computer or enter the HTTPS URL and token manually."))
                 .font(.subheadline)
                 .foregroundStyle(palette.textSecondary)
 
             VStack(alignment: .leading, spacing: 6) {
-                Label("Requisitos previos", systemImage: "checklist")
+                Label(lang.tr("Requisitos previos", "Prerequisites"), systemImage: "checklist")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(palette.accentPrimary)
-                Text("1. Un ordenador encendido ejecutando el broker local (aipa-broker).")
+                Text(lang.tr("1. Un ordenador encendido ejecutando el broker local (aipa-broker).", "1. An always-on computer running the local broker (aipa-broker)."))
                     .font(.caption)
                     .foregroundStyle(palette.textSecondary)
-                Text("2. Tailscale activo en ordenador y movil para conexion privada HTTPS.")
+                Text(lang.tr("2. Tailscale activo en ordenador y movil para conexion privada HTTPS.", "2. Tailscale active on computer and mobile for private HTTPS."))
                     .font(.caption)
                     .foregroundStyle(palette.textSecondary)
-                Text("3. App ntfy en tu iPhone suscrita a tu topic para avisos push.")
+                Text(lang.tr("3. App ntfy en tu iPhone suscrita a tu topic para avisos push.", "3. ntfy app on your iPhone subscribed to your topic for push alerts."))
                     .font(.caption)
                     .foregroundStyle(palette.textSecondary)
             }
@@ -155,7 +160,10 @@ struct OnboardingConnectStep: View {
             .background(palette.card, in: .rect(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.border, lineWidth: 1))
 
-            Text("Otra conexion necesita broker, puerto, credenciales, cuentas y workspaces separados. La configuracion actual no comprueba todos estos recursos ni separa automaticamente el bridge.")
+            Text(lang.tr(
+                "Otra conexion necesita broker, puerto, credenciales, cuentas y workspaces separados. La configuracion actual no comprueba todos estos recursos ni separa automaticamente el bridge.",
+                "A separate connection requires its own broker, port, credentials, accounts, and workspaces. The current setup does not automatically verify or isolate every resource."
+            ))
                 .font(.caption)
                 .foregroundStyle(palette.textSecondary)
 
@@ -167,7 +175,7 @@ struct OnboardingConnectStep: View {
                     .background(palette.card, in: .rect(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.border, lineWidth: 1))
                     .foregroundStyle(palette.textPrimary)
-                Button("Pegar") {
+                Button(lang.tr("Pegar", "Paste")) {
                     #if canImport(UIKit)
                     if let text = UIPasteboard.general.string {
                         pairingURI = text
@@ -182,26 +190,26 @@ struct OnboardingConnectStep: View {
             }
 
             if !pairingURI.isEmpty {
-                Button("Aplicar URI", action: onApplyURI)
+                Button(lang.tr("Aplicar URI", "Apply URI"), action: onApplyURI)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(palette.accentPrimary)
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                OnboardingLabeledField(label: "URL del broker (HTTPS)", placeholder: "https://tu-mac.tailnet.ts.net", text: $brokerURL, palette: palette)
-                OnboardingLabeledField(label: "Token X-Aipa-Token", placeholder: "aipa_...", text: $token, secure: true, palette: palette)
-                OnboardingLabeledField(label: "Codigo de emparejamiento (opcional)", placeholder: "123456", text: $pairingCode, palette: palette)
+                OnboardingLabeledField(label: lang.tr("URL del broker (HTTPS)", "Broker URL (HTTPS)"), placeholder: "https://your-mac.tailnet.ts.net", text: $brokerURL, palette: palette)
+                OnboardingLabeledField(label: lang.tr("Token X-Aipa-Token", "X-Aipa-Token"), placeholder: "aipa_...", text: $token, secure: true, palette: palette)
+                OnboardingLabeledField(label: lang.tr("Codigo de emparejamiento (opcional)", "Pairing code (optional)"), placeholder: "123456", text: $pairingCode, palette: palette)
             }
 
-            DisclosureGroup("Comandos de inicio en tu Mac", isExpanded: $showMacCommands) {
+            DisclosureGroup(lang.tr("Comandos de inicio en tu Mac", "Startup commands on your Mac"), isExpanded: $showMacCommands) {
                 VStack(spacing: 10) {
                     CopyCommandCard(
-                        title: "Copiar URI de emparejamiento",
+                        title: lang.tr("Copiar URI de emparejamiento", "Copy pairing URI"),
                         command: "cat ~/.aipa/pairing.uri | pbcopy",
                         palette: palette
                     )
                     CopyCommandCard(
-                        title: "Publicar HTTPS con Tailscale Serve",
+                        title: lang.tr("Publicar HTTPS con Tailscale Serve", "Expose HTTPS with Tailscale Serve"),
                         command: "tailscale serve --bg 8765",
                         palette: palette
                     )
@@ -219,19 +227,20 @@ struct OnboardingFinishStep: View {
     let detectedSessions: [AgentSession]
     @Binding var anchorSessionId: String?
     let palette: AipaPalette
+    let lang: AppLanguage
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("3. Ancla y avisos")
+            Text(lang.tr("3. Ancla y avisos", "3. Anchor & alerts"))
                 .font(.title2.bold())
                 .foregroundStyle(palette.textPrimary)
-            Text("Elige la conversacion principal (ancla) y configura alertas push mediante ntfy.")
+            Text(lang.tr("Elige la conversacion principal (ancla) y configura alertas push mediante ntfy.", "Pick your main anchor conversation and set up push alerts via ntfy."))
                 .font(.subheadline)
                 .foregroundStyle(palette.textSecondary)
 
             if !detectedSessions.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Conversacion ancla")
+                    Text(lang.tr("Conversacion ancla", "Anchor conversation"))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(palette.textSecondary)
                     ForEach(detectedSessions.prefix(10)) { session in
@@ -263,14 +272,17 @@ struct OnboardingFinishStep: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Label("Notificaciones push (ntfy)", systemImage: "bell.badge.fill")
+                Label(lang.tr("Notificaciones push (ntfy)", "Push notifications (ntfy)"), systemImage: "bell.badge.fill")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(palette.textPrimary)
-                Text("Con firma gratuita de Apple, los avisos push llegan por la app ntfy. Instala ntfy en tu iPhone y suscribete al topic configurado en tu Mac (AIPA_NTFY_TOPIC).")
+                Text(lang.tr(
+                    "Con firma gratuita de Apple, los avisos push llegan por la app ntfy. Instala ntfy en tu iPhone y suscribete al topic configurado en tu Mac (AIPA_NTFY_TOPIC).",
+                    "With free Apple signing, push alerts arrive through the ntfy app. Install ntfy on your iPhone and subscribe to the topic configured on your Mac (AIPA_NTFY_TOPIC)."
+                ))
                     .font(.caption)
                     .foregroundStyle(palette.textSecondary)
                 CopyCommandCard(
-                    title: "Ver topic actual en tu Mac",
+                    title: lang.tr("Ver topic actual en tu Mac", "View current topic on your Mac"),
                     command: "grep NTFY_TOPIC ~/.aipa/.env ~/.koma/.env 2>/dev/null",
                     palette: palette
                 )
@@ -279,15 +291,15 @@ struct OnboardingFinishStep: View {
 
             let effectiveName = assistantName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "AIPA" : assistantName
             VStack(alignment: .leading, spacing: 6) {
-                Label("Personalizar nombre en el icono", systemImage: "app.badge")
+                Label(lang.tr("Personalizar nombre en el icono", "Customize app icon label"), systemImage: "app.badge")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(palette.textPrimary)
-                Text("Para mostrar \"\(effectiveName)\" bajo el icono de iOS, recompila desde tu Mac con:")
+                Text(lang.tr("Para mostrar \"\(effectiveName)\" bajo el icono de iOS, recompila desde tu Mac con:", "To display \"\(effectiveName)\" under the iOS icon, rebuild from your Mac with:"))
                     .font(.caption)
                     .foregroundStyle(palette.textSecondary)
                 CopyCommandCard(
-                    title: "Compilar con nombre propio",
-                    command: "AIPA_APP_NAME=\"\(effectiveName)\" bash scripts/deploy_apple_native.sh --team-id TU_TEAM_ID",
+                    title: lang.tr("Compilar con nombre propio", "Build with custom name"),
+                    command: "AIPA_APP_NAME=\"\(effectiveName)\" bash scripts/deploy_apple_native.sh --team-id YOUR_TEAM_ID",
                     palette: palette
                 )
             }

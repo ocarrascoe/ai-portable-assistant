@@ -9,6 +9,11 @@ struct BannerStrip: View {
     let border: Color
     let onDismiss: () -> Void
     @State private var expanded = false
+    @Environment(\.locale) private var locale
+
+    private var lang: AppLanguage {
+        locale.language.languageCode?.identifier == "es" ? .es : .en
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -30,7 +35,7 @@ struct BannerStrip: View {
                 }
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(expanded ? "Contraer aviso" : "Expandir aviso")
+            .accessibilityLabel(expanded ? lang.tr("Contraer aviso", "Collapse notice") : lang.tr("Expandir aviso", "Expand notice"))
 
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
@@ -38,7 +43,7 @@ struct BannerStrip: View {
                     .foregroundStyle(.white.opacity(0.75))
                     .frame(width: 28, height: 28)
             }
-            .accessibilityLabel("Cerrar aviso")
+            .accessibilityLabel(lang.tr("Cerrar aviso", "Dismiss notice"))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
@@ -51,6 +56,11 @@ struct SessionStatusBadge: View {
     let status: String
     let hasPending: Bool
     let palette: AipaPalette
+    @Environment(\.locale) private var locale
+
+    private var lang: AppLanguage {
+        locale.language.languageCode?.identifier == "es" ? .es : .en
+    }
 
     private var color: Color {
         if hasPending || status.lowercased() == "waiting" { return palette.waiting }
@@ -62,11 +72,11 @@ struct SessionStatusBadge: View {
     }
 
     private var label: String {
-        if hasPending || status.lowercased() == "waiting" { return "Esperando" }
+        if hasPending || status.lowercased() == "waiting" { return lang.tr("Esperando", "Waiting") }
         switch status.lowercased() {
-        case "running": return "Trabajando"
-        case "error": return "Error"
-        default: return "Lista"
+        case "running": return lang.tr("Trabajando", "Working")
+        case "error": return lang.tr("Error", "Error")
+        default: return lang.tr("Lista", "Ready")
         }
     }
 
@@ -107,6 +117,11 @@ struct ClipboardButton: View {
     let value: String
     let palette: AipaPalette
     @State private var copied = false
+    @Environment(\.locale) private var locale
+
+    private var lang: AppLanguage {
+        locale.language.languageCode?.identifier == "es" ? .es : .en
+    }
 
     var body: some View {
         Button {
@@ -119,7 +134,7 @@ struct ClipboardButton: View {
                 copied = false
             }
         } label: {
-            Label(copied ? "Copiado" : label, systemImage: copied ? "checkmark" : "doc.on.doc")
+            Label(copied ? lang.tr("Copiado", "Copied") : label, systemImage: copied ? "checkmark" : "doc.on.doc")
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
@@ -134,6 +149,11 @@ struct CopyCommandCard: View {
     let title: String
     let command: String
     let palette: AipaPalette
+    @Environment(\.locale) private var locale
+
+    private var lang: AppLanguage {
+        locale.language.languageCode?.identifier == "es" ? .es : .en
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -142,7 +162,7 @@ struct CopyCommandCard: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(palette.textSecondary)
                 Spacer()
-                ClipboardButton(label: "Copiar", value: command, palette: palette)
+                ClipboardButton(label: lang.tr("Copiar", "Copy"), value: command, palette: palette)
             }
             Text(command)
                 .font(.caption.monospaced())

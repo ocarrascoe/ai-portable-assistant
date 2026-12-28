@@ -6,7 +6,7 @@ public enum SecurityProfile: String, Codable, Sendable, Equatable, CaseIterable 
 
     public var displayLabel: String {
         switch self {
-        case .enterpriseSafe: return "Empresa Seguro"
+        case .enterpriseSafe: return "Empresa"
         case .personal: return "Personal"
         }
     }

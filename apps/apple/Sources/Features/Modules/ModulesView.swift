@@ -50,10 +50,13 @@ struct ModulesView: View {
 
                 Section(store.language.tr("Extensiones modulares", "Modular extensions")) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Arquitectura de extensiones")
+                        Text(store.language.tr("Arquitectura de extensiones", "Extension architecture"))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(palette.textPrimary)
-                        Text("Cada modulo vive aislado en Sources/Features/Modules/ y se registra en ExtensionRegistry.swift. En el broker se expone bajo /v1/ext/<id>/*.")
+                        Text(store.language.tr(
+                            "Cada modulo vive aislado en Sources/Features/Modules/ y se registra en ExtensionRegistry.swift. En el broker se expone bajo /v1/ext/<id>/*.",
+                            "Each module lives isolated under Sources/Features/Modules/ and registers in ExtensionRegistry.swift. On the broker it is exposed under /v1/ext/<id>/*."
+                        ))
                             .font(.caption)
                             .foregroundStyle(palette.textSecondary)
                     }
@@ -68,9 +71,12 @@ struct ModulesView: View {
             .overlay {
                 if activeModules.isEmpty {
                     ContentUnavailableView(
-                        "Sin modulos activos",
+                        store.language.tr("Sin modulos activos", "No active modules"),
                         systemImage: "square.grid.2x2",
-                        description: Text("Conecta un broker con extensiones habilitadas o pidele a tu agente crear un modulo nuevo.")
+                        description: Text(store.language.tr(
+                            "Conecta un broker con extensiones habilitadas o pidele a tu agente crear un modulo nuevo.",
+                            "Connect a broker with extensions enabled or ask your agent to build a new module."
+                        ))
                     )
                 }
             }
@@ -80,7 +86,7 @@ struct ModulesView: View {
     private func moduleRow(_ mod: NativeExtensionModule, client: AipaBrokerClient) -> some View {
         NavigationLink {
             mod.destination(client, palette)
-                .navigationTitle(mod.title)
+                .navigationTitle(mod.localizedTitle(store.language))
                 .navigationBarTitleDisplayMode(.inline)
         } label: {
             HStack(spacing: 12) {
@@ -89,10 +95,10 @@ struct ModulesView: View {
                     .foregroundStyle(mod.isPrivate ? palette.accentWarm : palette.accentPrimary)
                     .frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(mod.title)
+                    Text(mod.localizedTitle(store.language))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(palette.textPrimary)
-                    Text(mod.subtitle)
+                    Text(mod.localizedSubtitle(store.language))
                         .font(.caption)
                         .foregroundStyle(palette.textSecondary)
                 }

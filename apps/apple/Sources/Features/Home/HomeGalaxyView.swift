@@ -167,7 +167,7 @@ struct HomeGalaxyView: View {
                         Image(systemName: "arrow.clockwise")
                             .foregroundStyle(palette.textSecondary)
                     }
-                    .accessibilityLabel("Actualizar estado")
+                    .accessibilityLabel(store.language.tr("Actualizar estado", "Refresh status"))
                 }
             }
             .sheet(item: $showQuickModule) { module in
@@ -178,7 +178,7 @@ struct HomeGalaxyView: View {
                             .navigationBarTitleDisplayMode(.inline)
                             .toolbar {
                                 ToolbarItem(placement: .topBarTrailing) {
-                                    Button("Cerrar") {
+                                    Button(store.language.tr("Cerrar", "Close")) {
                                         showQuickModule = nil
                                     }
                                 }
@@ -230,12 +230,12 @@ struct HomeGalaxyView: View {
             Button {
                 store.showOnboarding = true
             } label: {
-                Label("Anadir perfil", systemImage: "plus.circle")
+                Label(store.language.tr("Anadir perfil", "Add profile"), systemImage: "plus.circle")
             }
             Button {
                 store.selectedTab = .settings
             } label: {
-                Label("Gestionar perfiles", systemImage: "gearshape")
+                Label(store.language.tr("Gestionar perfiles", "Manage profiles"), systemImage: "gearshape")
             }
         } label: {
             Image(
@@ -249,7 +249,7 @@ struct HomeGalaxyView: View {
                     : palette.textSecondary
             )
         }
-        .accessibilityLabel("Cambiar perfil")
+        .accessibilityLabel(store.language.tr("Cambiar perfil", "Switch profile"))
     }
 
     private var ambientBackdrop: some View {
@@ -292,7 +292,7 @@ struct HomeGalaxyView: View {
             HStack(spacing: 10) {
                 Image(systemName: "shield.lefthalf.filled")
                     .foregroundStyle(palette.waiting)
-                Text("\(count) aprobacion(es) pendiente(s)")
+                Text(store.language.tr("\(count) aprobacion(es) pendiente(s)", "\(count) pending approval(s)"))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(palette.textPrimary)
                 Spacer()
@@ -341,7 +341,7 @@ struct HomeGalaxyView: View {
                         .foregroundStyle(palette.textSecondary)
                         .frame(width: 28, height: 28)
                 }
-                .accessibilityLabel("Descartar resumen")
+                .accessibilityLabel(store.language.tr("Descartar resumen", "Dismiss summary"))
             }
 
             if completionExpanded, let sid = store.completionSessionId,
@@ -353,7 +353,7 @@ struct HomeGalaxyView: View {
                     store.completionSessionId = nil
                     completionExpanded = false
                 } label: {
-                    Label("Abrir conversacion", systemImage: "arrow.right.circle.fill")
+                    Label(store.language.tr("Abrir conversacion", "Open conversation"), systemImage: "arrow.right.circle.fill")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.black)
                         .padding(.horizontal, 12)
@@ -492,7 +492,7 @@ struct HomeGalaxyView: View {
                     Button {
                         Task { await retrySavedVoice(url: savedURL) }
                     } label: {
-                        Label("Reintentar audio guardado", systemImage: "arrow.clockwise.circle.fill")
+                        Label(store.language.tr("Reintentar audio guardado", "Retry saved audio"), systemImage: "arrow.clockwise.circle.fill")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.black)
                             .padding(.horizontal, 14)
@@ -508,7 +508,7 @@ struct HomeGalaxyView: View {
                         if store.hasActiveAgents {
                             let running = store.sessions.filter(\.isRunning).count
                             if running > 0 {
-                                Text("\(running) activo(s)")
+                                Text(store.language.tr("\(running) activo(s)", "\(running) active"))
                                     .font(.caption2.weight(.semibold))
                                     .foregroundStyle(palette.working)
                                     .padding(.horizontal, 7)
@@ -574,7 +574,7 @@ struct HomeGalaxyView: View {
             }
             .frame(width: 44, height: 44)
             .disabled(draftMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.anchorSession == nil || store.isBusy)
-            .accessibilityLabel("Enviar mensaje rapido")
+            .accessibilityLabel(store.language.tr("Enviar mensaje rapido", "Send quick message"))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
@@ -631,7 +631,7 @@ struct HomeGalaxyView: View {
             }
         } catch {
             if store.profileEpoch == epoch {
-                store.errorBanner = "Audio guardado para reintentar: \(error.localizedDescription)"
+                store.errorBanner = store.language.tr("Audio guardado para reintentar: \(error.localizedDescription)", "Audio saved to retry: \(error.localizedDescription)")
             }
         }
     }

@@ -60,7 +60,7 @@ struct ApprovalsView: View {
                         }
 
                         if entry.interaction.truncated {
-                            Label("Vista previa truncada: verifica el cambio completo en tu Mac antes de aprobar.", systemImage: "exclamationmark.triangle.fill")
+                            Label(store.language.tr("Vista previa truncada: verifica el cambio completo en tu Mac antes de aprobar.", "Preview truncated: verify the full change on your computer before approving."), systemImage: "exclamationmark.triangle.fill")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(palette.waiting)
                         }
@@ -75,7 +75,7 @@ struct ApprovalsView: View {
                                     )
                                 }
                             } label: {
-                                Text("Rechazar")
+                                Text(store.language.tr("Rechazar", "Deny"))
                                     .frame(maxWidth: .infinity, minHeight: 44)
                             }
                             .buttonStyle(.bordered)
@@ -89,7 +89,7 @@ struct ApprovalsView: View {
                                     )
                                 }
                             } label: {
-                                Label("Aprobar", systemImage: "faceid")
+                                Label(store.language.tr("Aprobar", "Approve"), systemImage: "faceid")
                                     .frame(maxWidth: .infinity, minHeight: 44)
                             }
                             .buttonStyle(.borderedProminent)
@@ -104,19 +104,19 @@ struct ApprovalsView: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(palette.background)
-            .navigationTitle("Aprobaciones")
+            .navigationTitle(store.language.tr("Aprobaciones", "Approvals"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Cerrar") { dismiss() }
+                    Button(store.language.tr("Cerrar", "Close")) { dismiss() }
                 }
             }
             .overlay {
                 if store.pendingApprovals.isEmpty {
                     ContentUnavailableView(
-                        "Todo al dia",
+                        store.language.tr("Todo al dia", "All caught up"),
                         systemImage: "checkmark.shield.fill",
-                        description: Text("No hay acciones esperando aprobacion.")
+                        description: Text(store.language.tr("No hay acciones esperando aprobacion.", "No actions waiting for approval."))
                     )
                 }
             }

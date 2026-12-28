@@ -18,10 +18,10 @@ public enum AppLanguage: String, CaseIterable, Identifiable, Codable, Sendable {
     }
 
     public static func resolveDefault(preferredLanguages: [String] = Locale.preferredLanguages) -> AppLanguage {
-        if let first = preferredLanguages.first?.lowercased(), first.hasPrefix("en") {
-            return .en
+        if let first = preferredLanguages.first?.lowercased(), first.hasPrefix("es") {
+            return .es
         }
-        return .es
+        return .en
     }
 
     /// Instant runtime lookup for bilingual ES/EN UI copy.

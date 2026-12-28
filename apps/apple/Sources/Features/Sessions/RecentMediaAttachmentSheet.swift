@@ -15,6 +15,11 @@ struct RecentMediaAttachmentSheet: View {
     let onOpenFiles: () -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
+
+    private var lang: AppLanguage {
+        locale.language.languageCode?.identifier == "es" ? .es : .en
+    }
     @State private var authStatus: PHAuthorizationStatus = .notDetermined
     @State private var assets: [PHAsset] = []
     @State private var loadingAssetId: String?
@@ -29,7 +34,7 @@ struct RecentMediaAttachmentSheet: View {
 
                 VStack(spacing: 10) {
                     actionRow(
-                        title: "Galeria completa (fotos y videos)",
+                        title: lang.tr("Galeria completa (fotos y videos)", "Full library (photos & videos)"),
                         icon: "photo.on.rectangle.angled",
                         tint: palette.accentPrimary
                     ) {
@@ -42,7 +47,7 @@ struct RecentMediaAttachmentSheet: View {
                     #if canImport(UIKit)
                     if UIImagePickerController.isSourceTypeAvailable(.camera) {
                         actionRow(
-                            title: "Camara",
+                            title: lang.tr("Camara", "Camera"),
                             icon: "camera.fill",
                             tint: palette.accentWarm
                         ) {
@@ -55,7 +60,7 @@ struct RecentMediaAttachmentSheet: View {
                     #endif
 
                     actionRow(
-                        title: "Archivo o documento",
+                        title: lang.tr("Archivo o documento", "File or document"),
                         icon: "doc.fill",
                         tint: palette.textPrimary
                     ) {
@@ -78,11 +83,11 @@ struct RecentMediaAttachmentSheet: View {
             }
             .padding(.top, 12)
             .background(palette.background)
-            .navigationTitle("Adjuntar")
+            .navigationTitle(lang.tr("Adjuntar", "Attach"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cerrar") { dismiss() }
+                    Button(lang.tr("Cerrar", "Close")) { dismiss() }
                 }
             }
             .task {
@@ -96,14 +101,14 @@ struct RecentMediaAttachmentSheet: View {
     @ViewBuilder
     private var recentStripSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Recientes")
+            Text(lang.tr("Recientes", "Recent"))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(palette.textSecondary)
                 .padding(.horizontal, 16)
 
             if authStatus == .authorized || authStatus == .limited {
                 if assets.isEmpty {
-                    Text("No hay fotos recientes disponibles.")
+                    Text(lang.tr("No hay fotos recientes disponibles.", "No recent photos available."))
                         .font(.footnote)
                         .foregroundStyle(palette.textSecondary)
                         .padding(.horizontal, 16)
@@ -128,7 +133,7 @@ struct RecentMediaAttachmentSheet: View {
                 Button {
                     Task { await requestAccessAndLoad() }
                 } label: {
-                    Label("Mostrar capturas y fotos recientes", systemImage: "photo.badge.plus")
+                    Label(lang.tr("Mostrar capturas y fotos recientes", "Show recent screenshots & photos"), systemImage: "photo.badge.plus")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.black)
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -137,7 +142,7 @@ struct RecentMediaAttachmentSheet: View {
                 .buttonStyle(.plain)
                 .padding(.horizontal, 16)
             } else {
-                Text("Permiso de galeria desactivado. Usa \"Galeria completa\" o activalo en Ajustes.")
+                Text(lang.tr("Permiso de galeria desactivado. Usa \"Galeria completa\" o activalo en Ajustes.", "Photo library permission is off. Use \"Full library\" or enable it in Settings."))
                     .font(.caption)
                     .foregroundStyle(palette.textSecondary)
                     .padding(.horizontal, 16)
@@ -207,11 +212,11 @@ struct RecentMediaAttachmentSheet: View {
 
         let loaded = await loadImageData(for: asset)
         guard let data = loaded else {
-            errorMessage = "No se pudo cargar la imagen seleccionada."
+            errorMessage = lang.tr("No se pudo cargar la imagen seleccionada.", "Could not load the selected image.")
             return
         }
         guard data.count <= maxBytes else {
-            errorMessage = "La imagen supera el limite de 50 MB."
+            errorMessage = lang.tr("La imagen supera el limite de 50 MB.", "The image exceeds the 50 MB limit.")
             return
         }
         let isScreenshot = asset.mediaSubtypes.contains(.photoScreenshot)
@@ -250,6 +255,11 @@ private struct RecentAssetThumbnailButton: View {
     #if canImport(UIKit)
     @State private var thumbnail: UIImage?
     #endif
+    @Environment(\.locale) private var locale
+
+    private var lang: AppLanguage {
+        locale.language.languageCode?.identifier == "es" ? .es : .en
+    }
 
     var body: some View {
         Button(action: onTap) {
@@ -280,7 +290,7 @@ private struct RecentAssetThumbnailButton: View {
             .clipShape(.rect(cornerRadius: 14))
             .overlay(alignment: .bottomLeading) {
                 if asset.mediaSubtypes.contains(.photoScreenshot) {
-                    Text("Captura")
+                    Text(lang.tr("Captura", "Screenshot"))
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 6)
@@ -296,7 +306,7 @@ private struct RecentAssetThumbnailButton: View {
         }
         .buttonStyle(.plain)
         .disabled(isLoading)
-        .accessibilityLabel(asset.mediaSubtypes.contains(.photoScreenshot) ? "Adjuntar captura reciente" : "Adjuntar foto reciente")
+        .accessibilityLabel(asset.mediaSubtypes.contains(.photoScreenshot) ? lang.tr("Adjuntar captura reciente", "Attach recent screenshot") : lang.tr("Adjuntar foto reciente", "Attach recent photo"))
         .task(id: asset.localIdentifier) {
             #if canImport(UIKit)
             let options = PHImageRequestOptions()

@@ -6,11 +6,16 @@ struct HomeRecordingControlsRow: View {
     let onCancel: () -> Void
     let onReview: () -> Void
     let onSend: () -> Void
+    @Environment(\.locale) private var locale
+
+    private var lang: AppLanguage {
+        locale.language.languageCode?.identifier == "es" ? .es : .en
+    }
 
     var body: some View {
         HStack(spacing: 10) {
             Button(action: onCancel) {
-                Label("Cancelar", systemImage: "xmark")
+                Label(lang.tr("Cancelar", "Cancel"), systemImage: "xmark")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(palette.error)
                     .padding(.horizontal, 14)
@@ -18,10 +23,10 @@ struct HomeRecordingControlsRow: View {
                     .background(palette.error.opacity(0.14), in: Capsule())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Cancelar grabacion de voz")
+            .accessibilityLabel(lang.tr("Cancelar grabacion de voz", "Cancel voice recording"))
 
             Button(action: onReview) {
-                Label("Revisar", systemImage: "doc.text")
+                Label(lang.tr("Revisar", "Review"), systemImage: "doc.text")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(palette.textPrimary)
                     .padding(.horizontal, 14)
@@ -29,10 +34,10 @@ struct HomeRecordingControlsRow: View {
                     .background(palette.card.opacity(0.75), in: Capsule())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Transcribir para revisar antes de enviar")
+            .accessibilityLabel(lang.tr("Transcribir para revisar antes de enviar", "Transcribe to review before sending"))
 
             Button(action: onSend) {
-                Label("Enviar", systemImage: "arrow.up")
+                Label(lang.tr("Enviar", "Send"), systemImage: "arrow.up")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.black)
                     .padding(.horizontal, 16)
@@ -40,7 +45,7 @@ struct HomeRecordingControlsRow: View {
                     .background(palette.accentPrimary, in: Capsule())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Detener y enviar nota de voz")
+            .accessibilityLabel(lang.tr("Detener y enviar nota de voz", "Stop and send voice note"))
         }
     }
 }
@@ -50,6 +55,11 @@ struct HomeAnchorBar: View {
     var isUnread: Bool = false
     let palette: AipaPalette
     let onTap: () -> Void
+    @Environment(\.locale) private var locale
+
+    private var lang: AppLanguage {
+        locale.language.languageCode?.identifier == "es" ? .es : .en
+    }
 
     var body: some View {
         Button(action: onTap) {
@@ -72,14 +82,14 @@ struct HomeAnchorBar: View {
                             .font(.subheadline.weight(isUnread ? .bold : .semibold))
                             .foregroundStyle(palette.textPrimary)
                             .lineLimit(1)
-                        Text("Ancla")
+                        Text(lang.tr("Ancla", "Anchor"))
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(palette.accentPrimary)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1)
                             .background(palette.accentPrimary.opacity(0.14), in: Capsule())
                         if isUnread {
-                            Text("Nueva")
+                            Text(lang.tr("Nueva", "New"))
                                 .font(.caption2.weight(.bold))
                                 .foregroundStyle(.black)
                                 .padding(.horizontal, 6)
@@ -117,6 +127,11 @@ struct HomeActiveConversationsSection: View {
     let palette: AipaPalette
     let onSelect: (AgentSession) -> Void
     let onShowAll: () -> Void
+    @Environment(\.locale) private var locale
+
+    private var lang: AppLanguage {
+        locale.language.languageCode?.identifier == "es" ? .es : .en
+    }
 
     var body: some View {
         let runningCount = items.filter { $0.isRunning || $0.isWaiting }.count
@@ -128,13 +143,13 @@ struct HomeActiveConversationsSection: View {
                     .frame(width: 7, height: 7)
                 Text(
                     runningCount > 0
-                        ? "En ejecucion (\(runningCount))"
-                        : (unreadCount > 0 ? "Sin leer (\(unreadCount))" : "Recientes")
+                        ? lang.tr("En ejecucion (\(runningCount))", "Running (\(runningCount))")
+                        : (unreadCount > 0 ? lang.tr("Sin leer (\(unreadCount))", "Unread (\(unreadCount))") : lang.tr("Recientes", "Recent"))
                 )
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(palette.textSecondary)
                 Spacer()
-                Button("Ver todas", action: onShowAll)
+                Button(lang.tr("Ver todas", "See all"), action: onShowAll)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(palette.accentPrimary)
             }
@@ -167,7 +182,7 @@ struct HomeActiveConversationsSection: View {
                             .foregroundStyle(palette.textPrimary)
                             .lineLimit(1)
                         if isUnread {
-                            Text("Nueva")
+                            Text(lang.tr("Nueva", "New"))
                                 .font(.caption2.weight(.bold))
                                 .foregroundStyle(.black)
                                 .padding(.horizontal, 6)
@@ -177,8 +192,8 @@ struct HomeActiveConversationsSection: View {
                     }
                     Text(
                         session.isWaiting
-                            ? "Esperando aprobacion"
-                            : (session.isRunning ? "Trabajando · \(session.workspaceName)" : (session.preview ?? session.workspaceName))
+                            ? lang.tr("Esperando aprobacion", "Waiting for approval")
+                            : (session.isRunning ? lang.tr("Trabajando · \(session.workspaceName)", "Working · \(session.workspaceName)") : (session.preview ?? session.workspaceName))
                     )
                     .font(.caption2)
                     .foregroundStyle(session.isRunning ? palette.working : (session.isWaiting ? palette.waiting : palette.textSecondary))

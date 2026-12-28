@@ -76,7 +76,7 @@ struct ProjectsView: View {
                         } label: {
                             Image(systemName: kanbanMode ? "list.bullet" : "rectangle.split.3x1")
                         }
-                        .accessibilityLabel(kanbanMode ? "Vista lista" : "Vista Kanban")
+                        .accessibilityLabel(kanbanMode ? store.language.tr("Vista lista", "List view") : store.language.tr("Vista Kanban", "Kanban view"))
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -85,7 +85,7 @@ struct ProjectsView: View {
                     } label: {
                         Image(systemName: "arrow.clockwise")
                     }
-                    .accessibilityLabel("Actualizar tareas")
+                    .accessibilityLabel(store.language.tr("Actualizar tareas", "Refresh tasks"))
                 }
             }
             .sheet(item: $selectedItem) { item in
@@ -122,7 +122,7 @@ struct ProjectsView: View {
             .scrollIndicators(.hidden)
 
             if !(sizeClass == .regular && kanbanMode) {
-                Picker("Estado", selection: $statusFilter) {
+                Picker(store.language.tr("Estado", "Status"), selection: $statusFilter) {
                     ForEach(TaskFilter.allCases) { f in
                         Text(filterLabel(f)).tag(f)
                     }
@@ -171,13 +171,13 @@ struct ProjectsView: View {
                                 Button {
                                     Task { await store.dispatchTrackerItem(item.id) }
                                 } label: {
-                                    Label("Al chat", systemImage: "paperplane.fill")
+                                    Label(store.language.tr("Al chat", "To chat"), systemImage: "paperplane.fill")
                                 }
                                 .tint(palette.accentPrimary)
                                 Button {
                                     Task { await store.transitionTrackerItem(item.id, status: "Done") }
                                 } label: {
-                                    Label("Marcar hecha", systemImage: "checkmark.circle.fill")
+                                    Label(store.language.tr("Marcar hecha", "Mark done"), systemImage: "checkmark.circle.fill")
                                 }
                                 .tint(palette.speaking)
                             }
@@ -185,7 +185,7 @@ struct ProjectsView: View {
                                 Button(role: .destructive) {
                                     Task { await store.transitionTrackerItem(item.id, status: "Closed") }
                                 } label: {
-                                    Label("Archivar", systemImage: "archivebox.fill")
+                                    Label(store.language.tr("Archivar", "Archive"), systemImage: "archivebox.fill")
                                 }
                                 Button {
                                     Task { await sendTestsForTask(item) }
@@ -198,29 +198,29 @@ struct ProjectsView: View {
                                 Button {
                                     Task { await store.dispatchTrackerItem(item.id) }
                                 } label: {
-                                    Label("Enviar a chat para trabajar", systemImage: "paperplane.fill")
+                                    Label(store.language.tr("Enviar a chat para trabajar", "Send to chat to work"), systemImage: "paperplane.fill")
                                 }
                                 Button {
                                     Task { await sendTestsForTask(item) }
                                 } label: {
-                                    Label("Pedir tests en el chat", systemImage: "testtube.2")
+                                    Label(store.language.tr("Pedir tests en el chat", "Run tests in chat"), systemImage: "testtube.2")
                                 }
                                 Divider()
                                 Button {
                                     Task { await store.transitionTrackerItem(item.id, status: "In Progress") }
                                 } label: {
-                                    Label("Mover a En curso", systemImage: "play.circle.fill")
+                                    Label(store.language.tr("Mover a En curso", "Move to In Progress"), systemImage: "play.circle.fill")
                                 }
                                 Button {
                                     Task { await store.transitionTrackerItem(item.id, status: "Done") }
                                 } label: {
-                                    Label("Marcar hecha", systemImage: "checkmark.circle.fill")
+                                    Label(store.language.tr("Marcar hecha", "Mark done"), systemImage: "checkmark.circle.fill")
                                 }
                                 Divider()
                                 Button(role: .destructive) {
                                     Task { await store.transitionTrackerItem(item.id, status: "Closed") }
                                 } label: {
-                                    Label("Archivar tarea", systemImage: "archivebox.fill")
+                                    Label(store.language.tr("Archivar tarea", "Archive task"), systemImage: "archivebox.fill")
                                 }
                             }
                     }
@@ -232,7 +232,7 @@ struct ProjectsView: View {
                                 .foregroundStyle(palette.textSecondary)
                                 .textCase(nil)
                             Spacer()
-                            Text("\(section.items.count) tarea(s)")
+                            Text(store.language.tr("\(section.items.count) tarea(s)", "\(section.items.count) task(s)"))
                                 .font(.caption2.weight(.medium))
                                 .foregroundStyle(palette.textSecondary.opacity(0.8))
                                 .textCase(nil)
@@ -249,9 +249,9 @@ struct ProjectsView: View {
         .overlay {
             if filteredItems.isEmpty {
                 ContentUnavailableView(
-                    "Sin tareas",
+                    store.language.tr("Sin tareas", "No tasks"),
                     systemImage: "checklist",
-                    description: Text("No hay tareas en \"\(statusFilter.rawValue)\" para este filtro.")
+                    description: Text(store.language.tr("No hay tareas en \"\(filterLabel(statusFilter))\" para este filtro.", "No tasks in \"\(filterLabel(statusFilter))\" for this filter."))
                 )
             }
         }
@@ -276,9 +276,9 @@ struct ProjectsView: View {
     private var kanbanBoard: some View {
         let byProject = store.trackerItems.filter { selectedProject == "ALL" || $0.projectGroup == selectedProject }
         let cols: [(title: String, items: [TrackerItem], color: Color)] = [
-            ("Por hacer", byProject.filter { $0.bucket == .pending }, palette.accentPrimary),
-            ("En curso", byProject.filter { $0.bucket == .inProgress }, palette.working),
-            ("Hechas", byProject.filter { $0.bucket == .done }, palette.speaking),
+            (store.language.tr("Por hacer", "To Do"), byProject.filter { $0.bucket == .pending }, palette.accentPrimary),
+            (store.language.tr("En curso", "In Progress"), byProject.filter { $0.bucket == .inProgress }, palette.working),
+            (store.language.tr("Hechas", "Done"), byProject.filter { $0.bucket == .done }, palette.speaking),
         ]
         return HStack(alignment: .top, spacing: 12) {
             ForEach(cols, id: \.title) { col in
@@ -298,40 +298,40 @@ struct ProjectsView: View {
                                         Button {
                                             Task { await store.dispatchTrackerItem(item.id) }
                                         } label: {
-                                            Label("Enviar a chat para trabajar", systemImage: "paperplane.fill")
+                                            Label(store.language.tr("Enviar a chat para trabajar", "Send to chat to work"), systemImage: "paperplane.fill")
                                         }
                                         Button {
                                             Task { await sendTestsForTask(item) }
                                         } label: {
-                                            Label("Pedir tests en el chat", systemImage: "testtube.2")
+                                            Label(store.language.tr("Pedir tests en el chat", "Run tests in chat"), systemImage: "testtube.2")
                                         }
                                         Divider()
                                         if item.bucket != .pending {
                                             Button {
                                                 Task { await store.transitionTrackerItem(item.id, status: "Todo") }
                                             } label: {
-                                                Label("Mover a Por hacer", systemImage: "circle")
+                                                Label(store.language.tr("Mover a Por hacer", "Move to To Do"), systemImage: "circle")
                                             }
                                         }
                                         if item.bucket != .inProgress {
                                             Button {
                                                 Task { await store.transitionTrackerItem(item.id, status: "In Progress") }
                                             } label: {
-                                                Label("Mover a En curso", systemImage: "play.circle.fill")
+                                                Label(store.language.tr("Mover a En curso", "Move to In Progress"), systemImage: "play.circle.fill")
                                             }
                                         }
                                         if item.bucket != .done {
                                             Button {
                                                 Task { await store.transitionTrackerItem(item.id, status: "Done") }
                                             } label: {
-                                                Label("Marcar hecha", systemImage: "checkmark.circle.fill")
+                                                Label(store.language.tr("Marcar hecha", "Mark done"), systemImage: "checkmark.circle.fill")
                                             }
                                         }
                                         Divider()
                                         Button(role: .destructive) {
                                             Task { await store.transitionTrackerItem(item.id, status: "Closed") }
                                         } label: {
-                                            Label("Archivar tarea", systemImage: "archivebox.fill")
+                                            Label(store.language.tr("Archivar tarea", "Archive task"), systemImage: "archivebox.fill")
                                         }
                                     }
                             }
@@ -354,9 +354,9 @@ struct ProjectsView: View {
 
     private func statusLabel(for item: TrackerItem) -> String {
         switch item.bucket {
-        case .pending: "Por hacer"
-        case .inProgress: "En curso"
-        case .done: "Hecha"
+        case .pending: store.language.tr("Por hacer", "To Do")
+        case .inProgress: store.language.tr("En curso", "In Progress")
+        case .done: store.language.tr("Hecha", "Done")
         }
     }
 
@@ -381,7 +381,7 @@ struct ProjectsView: View {
 
                 Spacer()
 
-                Text(dispatch != nil ? "Trabajando" : statusLabel(for: item))
+                Text(dispatch != nil ? store.language.tr("Trabajando", "Working") : statusLabel(for: item))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(badgeColor)
                     .padding(.horizontal, 8)
@@ -400,7 +400,7 @@ struct ProjectsView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "bubble.left.and.text.bubble.right.fill")
                         .font(.caption2)
-                    Text("En curso en \(dispatch.sessionTitle)")
+                    Text(store.language.tr("En curso en \(dispatch.sessionTitle)", "Running in \(dispatch.sessionTitle)"))
                         .font(.caption2.weight(.semibold))
                         .lineLimit(1)
                 }
@@ -420,7 +420,7 @@ struct ProjectsView: View {
 
     private func sendTestsForTask(_ item: TrackerItem) async {
         guard let target = store.selectedSession else {
-            store.errorBanner = "No hay una conversacion activa."
+            store.errorBanner = store.language.tr("No hay una conversacion activa.", "No active conversation.")
             return
         }
         await store.dispatchTrackerItem(item.id, sessionId: target.id, action: .tests)
@@ -440,7 +440,7 @@ private struct TrackerDetailSheet: View {
     }
 
     private var targetChatName: String {
-        resolvedTarget?.title ?? "chat activo"
+        resolvedTarget?.title ?? store.language.tr("chat activo", "active chat")
     }
 
     private var bucketColor: Color {
@@ -453,9 +453,9 @@ private struct TrackerDetailSheet: View {
 
     private var bucketText: String {
         switch item.bucket {
-        case .pending: "Por hacer"
-        case .inProgress: "En curso"
-        case .done: "Hecha"
+        case .pending: store.language.tr("Por hacer", "To Do")
+        case .inProgress: store.language.tr("En curso", "In Progress")
+        case .done: store.language.tr("Hecha", "Done")
         }
     }
 
@@ -508,10 +508,10 @@ private struct TrackerDetailSheet: View {
                                     .controlSize(.small)
                                     .tint(palette.working)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Trabajando ahora en esta tarea")
+                                    Text(store.language.tr("Trabajando ahora en esta tarea", "Working on this task now"))
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(palette.textPrimary)
-                                    Text("Abrir chat: \(dispatch.sessionTitle)")
+                                    Text(store.language.tr("Abrir chat: \(dispatch.sessionTitle)", "Open chat: \(dispatch.sessionTitle)"))
                                         .font(.caption)
                                         .foregroundStyle(palette.working)
                                         .lineLimit(1)
@@ -532,16 +532,16 @@ private struct TrackerDetailSheet: View {
                     }
 
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Trabajar con el asistente")
+                        Text(store.language.tr("Trabajar con el asistente", "Work with assistant"))
                             .font(.caption.weight(.bold))
                             .foregroundStyle(palette.textSecondary)
                             .padding(.horizontal, 4)
 
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Ajuste o prompt extra (opcional)")
+                            Text(store.language.tr("Ajuste o prompt extra (opcional)", "Extra note or prompt (optional)"))
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(palette.textSecondary)
-                            TextField("Ej. cambia el alcance, prioriza X o corrige esta tarea...", text: $customPrompt, axis: .vertical)
+                            TextField(store.language.tr("Ej. cambia el alcance, prioriza X o corrige esta tarea...", "e.g. adjust scope, prioritize X, or fix this task..."), text: $customPrompt, axis: .vertical)
                                 .lineLimit(2...5)
                                 .padding(10)
                                 .background(palette.card, in: .rect(cornerRadius: 12))
@@ -573,11 +573,11 @@ private struct TrackerDetailSheet: View {
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(
                                         customPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                            ? "Enviar al chat para empezar"
-                                            : "Enviar con mis instrucciones"
+                                            ? store.language.tr("Enviar al chat para empezar", "Send to chat to start")
+                                            : store.language.tr("Enviar con mis instrucciones", "Send with my instructions")
                                     )
                                     .font(.subheadline.weight(.semibold))
-                                    Text("Destino: \(targetChatName)")
+                                    Text(store.language.tr("Destino: \(targetChatName)", "Target: \(targetChatName)"))
                                         .font(.caption2)
                                         .opacity(0.8)
                                 }
@@ -599,7 +599,7 @@ private struct TrackerDetailSheet: View {
                                 dismiss()
                             }
                         } label: {
-                            Label("Pedir que corra tests en el chat", systemImage: "testtube.2")
+                            Label(store.language.tr("Pedir que corra tests en el chat", "Ask chat to run tests"), systemImage: "testtube.2")
                                 .font(.subheadline.weight(.medium))
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }
@@ -608,7 +608,7 @@ private struct TrackerDetailSheet: View {
                     }
 
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Cambiar estado")
+                        Text(store.language.tr("Cambiar estado", "Change status"))
                             .font(.caption.weight(.bold))
                             .foregroundStyle(palette.textSecondary)
                             .padding(.horizontal, 4)
@@ -620,7 +620,7 @@ private struct TrackerDetailSheet: View {
                                     dismiss()
                                 }
                             } label: {
-                                Label("En curso", systemImage: "play.circle.fill")
+                                Label(store.language.tr("En curso", "In Progress"), systemImage: "play.circle.fill")
                                     .frame(maxWidth: .infinity, minHeight: 44)
                             }
                             .buttonStyle(.bordered)
@@ -632,7 +632,7 @@ private struct TrackerDetailSheet: View {
                                     dismiss()
                                 }
                             } label: {
-                                Label("Marcar hecha", systemImage: "checkmark.circle.fill")
+                                Label(store.language.tr("Marcar hecha", "Mark done"), systemImage: "checkmark.circle.fill")
                                     .frame(maxWidth: .infinity, minHeight: 44)
                             }
                             .buttonStyle(.borderedProminent)
@@ -646,7 +646,7 @@ private struct TrackerDetailSheet: View {
                                 dismiss()
                             }
                         } label: {
-                            Label("Archivar tarea", systemImage: "archivebox.fill")
+                            Label(store.language.tr("Archivar tarea", "Archive task"), systemImage: "archivebox.fill")
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }
                         .buttonStyle(.bordered)
@@ -655,11 +655,11 @@ private struct TrackerDetailSheet: View {
                 .padding(16)
             }
             .background(palette.background)
-            .navigationTitle("Detalle de tarea")
+            .navigationTitle(store.language.tr("Detalle de tarea", "Task details"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Listo") { dismiss() }
+                    Button(store.language.tr("Listo", "Done")) { dismiss() }
                 }
             }
         }

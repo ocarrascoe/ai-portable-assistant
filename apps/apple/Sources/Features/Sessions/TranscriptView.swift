@@ -73,12 +73,12 @@ struct TranscriptView: View {
                                     .foregroundStyle(palette.waiting)
                                     .lineLimit(1)
                                 HStack(spacing: 8) {
-                                    Button("Rechazar") {
+                                    Button(store.language.tr("Rechazar", "Deny")) {
                                         Task { await store.respondToInteraction(sessionId: session.id, interaction: interaction, approved: false) }
                                     }
                                     .buttonStyle(.bordered)
                                     .controlSize(.small)
-                                    Button("Aprobar") {
+                                    Button(store.language.tr("Aprobar", "Approve")) {
                                         Task { await store.respondToInteraction(sessionId: session.id, interaction: interaction, approved: true) }
                                     }
                                     .buttonStyle(.borderedProminent)
@@ -103,7 +103,7 @@ struct TranscriptView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
                         if store.transcriptHasMore {
-                            Button("Cargar mensajes anteriores") {
+                            Button(store.language.tr("Cargar mensajes anteriores", "Load earlier messages")) {
                                 Task { await store.loadOlderTranscript(sessionId: session.id) }
                             }
                             .font(.caption.weight(.semibold))
@@ -150,7 +150,7 @@ struct TranscriptView: View {
                         }
                         .padding(.trailing, 12)
                         .padding(.bottom, 10)
-                        .accessibilityLabel("Ir al final de la conversacion")
+                        .accessibilityLabel(store.language.tr("Ir al final de la conversacion", "Scroll to bottom"))
                         .transition(.scale.combined(with: .opacity))
                     }
                 }
@@ -179,7 +179,7 @@ struct TranscriptView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Picker("Modelo", selection: $selectedModel) {
-                        Label("Por defecto", systemImage: "cpu").tag("")
+                        Label(store.language.tr("Por defecto", "Default"), systemImage: "cpu").tag("")
                         ForEach(AvailableModels.catalog, id: \.id) { entry in
                             Label(entry.label, systemImage: AvailableModels.icon(for: entry.id))
                                 .tag(entry.id)
@@ -189,7 +189,7 @@ struct TranscriptView: View {
                     let isAnchor = liveSession.id == store.anchorSession?.id
                     Button {
                         store.setAnchorSession(liveSession.id)
-                        store.showNotice("Ancla: \(liveSession.title)")
+                        store.showNotice(store.language.tr("Ancla: \(liveSession.title)", "Anchor: \(liveSession.title)"))
                     } label: {
                         Label(
                             isAnchor ? "Ya es el ancla" : "Establecer como ancla",
@@ -219,14 +219,14 @@ struct TranscriptView: View {
                     Button {
                         showQuickPromptEditor = true
                     } label: {
-                        Label("Editar accesos rapidos", systemImage: "bolt.fill")
+                        Label(store.language.tr("Editar accesos rapidos", "Edit quick prompts"), systemImage: "bolt.fill")
                     }
                     Button {
                         if let lastBot = store.transcript.last(where: { !$0.isUser }) {
                             SpeechSynthesizer.shared.speakConcise(lastBot.content)
                         }
                     } label: {
-                        Label("Leer ultima respuesta", systemImage: "speaker.wave.2.fill")
+                        Label(store.language.tr("Leer ultima respuesta", "Read last reply"), systemImage: "speaker.wave.2.fill")
                     }
                 } label: {
                     Image(systemName: "slider.horizontal.3")
@@ -240,7 +240,7 @@ struct TranscriptView: View {
                 do {
                     try await client.setSessionModel(sessionId: session.id, model: newModel)
                     guard store.profileEpoch == epoch else { return }
-                    store.showNotice("Modelo: \(newModel)")
+                    store.showNotice(store.language.tr("Modelo: \(newModel)", "Model: \(newModel)"))
                 } catch {
                     if store.profileEpoch == epoch { store.errorBanner = error.localizedDescription }
                 }
@@ -314,7 +314,7 @@ struct TranscriptView: View {
                         Circle()
                             .fill(palette.listening)
                             .frame(width: 8, height: 8)
-                        Text("Grabando audio...")
+                        Text(store.language.tr("Grabando audio...", "Recording audio..."))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(palette.listening)
                         if let startedAt = recorder.recordingStartedAt {
@@ -369,7 +369,7 @@ struct TranscriptView: View {
                     Button {
                         Task { await transcribeSavedVoiceInChat(url: savedURL) }
                     } label: {
-                        Label("Reintentar audio guardado", systemImage: "arrow.clockwise.circle.fill")
+                        Label(store.language.tr("Reintentar audio guardado", "Retry saved audio"), systemImage: "arrow.clockwise.circle.fill")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.black)
                             .padding(.horizontal, 12)
@@ -385,7 +385,7 @@ struct TranscriptView: View {
                             .foregroundStyle(palette.textSecondary)
                             .frame(width: 28, height: 28)
                     }
-                    .accessibilityLabel("Descartar audio guardado")
+                    .accessibilityLabel(store.language.tr("Descartar audio guardado", "Discard saved audio"))
                     Spacer()
                 }
                 .padding(.horizontal, 12)
@@ -430,7 +430,7 @@ struct TranscriptView: View {
                         .foregroundStyle(palette.accentPrimary)
                         .frame(width: 40, height: 40)
                 }
-                .accessibilityLabel("Adjuntar foto, video o documento")
+                .accessibilityLabel(store.language.tr("Adjuntar foto, video o documento", "Attach photo, video, or file"))
 
                 TextField("Mensaje...", text: $draft, axis: .vertical)
                     .lineLimit(1...5)
@@ -449,7 +449,7 @@ struct TranscriptView: View {
                             .foregroundStyle(palette.error)
                             .frame(width: 40, height: 40)
                     }
-                    .accessibilityLabel("Cancelar grabacion de voz")
+                    .accessibilityLabel(store.language.tr("Cancelar grabacion de voz", "Cancel voice recording"))
                 }
 
                 Button {
@@ -483,7 +483,7 @@ struct TranscriptView: View {
                     }
                 }
                 .disabled(!canSend || isUploading || store.isBusy)
-                .accessibilityLabel("Enviar mensaje y adjuntos")
+                .accessibilityLabel(store.language.tr("Enviar mensaje y adjuntos", "Send message and attachments"))
             }
             .padding(.horizontal, 10)
             .padding(.bottom, 8)
@@ -539,7 +539,7 @@ struct TranscriptView: View {
                 lines.append("[Archivo adjunto (\(saved.kind)): \(saved.path)]")
             } catch {
                 guard store.profileEpoch == epoch else { return }
-                store.errorBanner = "Error subiendo \(item.filename): \(error.localizedDescription)"
+                store.errorBanner = store.language.tr("Error subiendo \(item.filename): \(error.localizedDescription)", "Failed uploading \(item.filename): \(error.localizedDescription)")
             }
         }
 
@@ -590,7 +590,7 @@ struct TranscriptView: View {
             }
         } catch {
             if store.profileEpoch == epoch {
-                store.errorBanner = "Audio guardado para reintentar: \(error.localizedDescription)"
+                store.errorBanner = store.language.tr("Audio guardado para reintentar: \(error.localizedDescription)", "Audio saved to retry: \(error.localizedDescription)")
             }
         }
     }
@@ -632,7 +632,7 @@ struct TranscriptView: View {
                             uploadStatusText = nil
                         }
                         guard data.count <= maxBytes else {
-                            store.errorBanner = "El video supera el limite de 50 MB (\(data.count / (1024 * 1024)) MB)."
+                            store.errorBanner = store.language.tr("El video supera el limite de 50 MB (\(data.count / (1024 * 1024)) MB).", "Video exceeds the 50 MB limit (\(data.count / (1024 * 1024)) MB).")
                             continue
                         }
                         let ext = fileURL.pathExtension.isEmpty ? "mp4" : fileURL.pathExtension.lowercased()
@@ -646,16 +646,16 @@ struct TranscriptView: View {
                             )
                         )
                     } else {
-                        store.errorBanner = "No se pudo leer el video seleccionado."
+                        store.errorBanner = store.language.tr("No se pudo leer el video seleccionado.", "Could not read the selected video.")
                     }
                 } catch {
-                    store.errorBanner = "Error cargando video: \(error.localizedDescription)"
+                    store.errorBanner = store.language.tr("Error cargando video: \(error.localizedDescription)", "Failed loading video: \(error.localizedDescription)")
                 }
             } else {
                 do {
                     if let data = try await item.loadTransferable(type: Data.self) {
                         guard data.count <= maxBytes else {
-                            store.errorBanner = "La imagen supera el limite de 20 MB."
+                            store.errorBanner = store.language.tr("La imagen supera el limite de 20 MB.", "Image exceeds the 20 MB limit.")
                             continue
                         }
                         pendingAttachments.append(
@@ -667,10 +667,10 @@ struct TranscriptView: View {
                             )
                         )
                     } else {
-                        store.errorBanner = "No se pudo leer la imagen seleccionada."
+                        store.errorBanner = store.language.tr("No se pudo leer la imagen seleccionada.", "Could not read the selected image.")
                     }
                 } catch {
-                    store.errorBanner = "Error cargando imagen: \(error.localizedDescription)"
+                    store.errorBanner = store.language.tr("Error cargando imagen: \(error.localizedDescription)", "Failed loading image: \(error.localizedDescription)")
                 }
             }
         }

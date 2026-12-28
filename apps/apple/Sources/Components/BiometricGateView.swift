@@ -11,6 +11,11 @@ struct BiometricGateView<Content: View>: View {
     @State private var unlocked = false
     @State private var authError: String?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.locale) private var locale
+
+    private var lang: AppLanguage {
+        locale.language.languageCode?.identifier == "es" ? .es : .en
+    }
 
     var body: some View {
         Group {
@@ -62,7 +67,7 @@ struct BiometricGateView<Content: View>: View {
             Button {
                 authenticate()
             } label: {
-                Label("Desbloquear", systemImage: "lock.open.fill")
+                Label(lang.tr("Desbloquear", "Unlock"), systemImage: "lock.open.fill")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.black)
                     .padding(.horizontal, 24)
@@ -80,20 +85,20 @@ struct BiometricGateView<Content: View>: View {
         let context = LAContext()
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
-            authError = error?.localizedDescription ?? "Autenticacion no disponible en este dispositivo."
+            authError = error?.localizedDescription ?? lang.tr("Autenticacion no disponible en este dispositivo.", "Authentication is not available on this device.")
             return
         }
         authError = nil
         context.evaluatePolicy(
             .deviceOwnerAuthentication,
-            localizedReason: "Accede a \(title)"
+            localizedReason: lang.tr("Accede a \(title)", "Unlock \(title)")
         ) { success, evalError in
             Task { @MainActor in
                 if success {
                     unlocked = true
                     authError = nil
                 } else {
-                    authError = evalError?.localizedDescription ?? "Acceso cancelado."
+                    authError = evalError?.localizedDescription ?? lang.tr("Acceso cancelado.", "Access canceled.")
                 }
             }
         }

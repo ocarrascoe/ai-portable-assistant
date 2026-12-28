@@ -32,6 +32,11 @@ struct TypingWorkingBubble: View {
     let actionText: String
     let palette: AipaPalette
     let onStop: () -> Void
+    @Environment(\.locale) private var locale
+
+    private var lang: AppLanguage {
+        locale.language.languageCode?.identifier == "es" ? .es : .en
+    }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -49,7 +54,7 @@ struct TypingWorkingBubble: View {
                         .foregroundStyle(palette.error)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Detener tarea")
+                .accessibilityLabel(lang.tr("Detener tarea", "Stop task"))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -105,15 +110,15 @@ struct QuickPromptEditorSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Anadir acceso rapido") {
-                    TextField("Etiqueta corta", text: $newLabel)
-                    TextField("Prompt", text: $newPrompt, axis: .vertical)
+                Section(store.language.tr("Anadir acceso rapido", "Add quick prompt")) {
+                    TextField(store.language.tr("Etiqueta corta", "Short label"), text: $newLabel)
+                    TextField(store.language.tr("Prompt", "Prompt"), text: $newPrompt, axis: .vertical)
                         .lineLimit(2...4)
-                    Picker("Accion", selection: $newMode) {
-                        Text("Enviar directo").tag(QuickPromptChip.Mode.send)
-                        Text("Insertar en texto").tag(QuickPromptChip.Mode.insert)
+                    Picker(store.language.tr("Accion", "Action"), selection: $newMode) {
+                        Text(store.language.tr("Enviar directo", "Send directly")).tag(QuickPromptChip.Mode.send)
+                        Text(store.language.tr("Insertar en texto", "Insert in draft")).tag(QuickPromptChip.Mode.insert)
                     }
-                    Button("Agregar") {
+                    Button(store.language.tr("Agregar", "Add")) {
                         let lbl = newLabel.trimmingCharacters(in: .whitespacesAndNewlines)
                         let prm = newPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !lbl.isEmpty, !prm.isEmpty else { return }
@@ -122,7 +127,7 @@ struct QuickPromptEditorSheet: View {
                         newPrompt = ""
                     }
                 }
-                Section("Configurados") {
+                Section(store.language.tr("Configurados", "Configured")) {
                     ForEach(items) { chip in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(chip.label).font(.subheadline.bold())
@@ -134,14 +139,14 @@ struct QuickPromptEditorSheet: View {
                     }
                 }
             }
-            .navigationTitle("Accesos rapidos")
+            .navigationTitle(store.language.tr("Accesos rapidos", "Quick prompts"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancelar") { dismiss() }
+                    Button(store.language.tr("Cancelar", "Cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Guardar") {
+                    Button(store.language.tr("Guardar", "Save")) {
                         store.saveQuickPrompts(items)
                         dismiss()
                     }

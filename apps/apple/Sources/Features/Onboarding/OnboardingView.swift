@@ -41,7 +41,8 @@ struct OnboardingView: View {
                                 profileMode: $profileMode,
                                 selectedAgents: $selectedAgents,
                                 targetDevices: $targetDevices,
-                                palette: palette
+                                palette: palette,
+                                lang: store.language
                             )
                         case 1:
                             OnboardingConnectStep(
@@ -51,6 +52,7 @@ struct OnboardingView: View {
                                 pairingCode: $pairingCode,
                                 showMacCommands: $showMacCommands,
                                 palette: palette,
+                                lang: store.language,
                                 onApplyURI: applyPairingURI
                             )
                         default:
@@ -58,7 +60,8 @@ struct OnboardingView: View {
                                 assistantName: assistantName,
                                 detectedSessions: detectedSessions,
                                 anchorSessionId: $anchorSessionId,
-                                palette: palette
+                                palette: palette,
+                                lang: store.language
                             )
                         }
 
@@ -79,12 +82,12 @@ struct OnboardingView: View {
                     .background(palette.card)
             }
             .background(palette.background)
-            .navigationTitle("Configurar asistente")
+            .navigationTitle(store.language.tr("Configurar asistente", "Set up assistant"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if store.activeProfile != nil {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cerrar") { dismiss() }
+                        Button(store.language.tr("Cerrar", "Close")) { dismiss() }
                     }
                 }
             }
@@ -109,13 +112,13 @@ struct OnboardingView: View {
                     .frame(height: 5)
             }
         }
-        .accessibilityLabel("Paso \(step + 1) de 3")
+        .accessibilityLabel(store.language.tr("Paso \(step + 1) de 3", "Step \(step + 1) of 3"))
     }
 
     private var footerBar: some View {
         HStack(spacing: 12) {
             if step > 0 {
-                Button("Atras") {
+                Button(store.language.tr("Atras", "Back")) {
                     localError = nil
                     step -= 1
                 }
@@ -144,9 +147,9 @@ struct OnboardingView: View {
 
     private var primaryButtonTitle: String {
         switch step {
-        case 0: return "Siguiente"
-        case 1: return isConnecting ? "Conectando..." : "Verificar y conectar"
-        default: return "Empezar"
+        case 0: return store.language.tr("Siguiente", "Next")
+        case 1: return isConnecting ? store.language.tr("Conectando...", "Connecting...") : store.language.tr("Verificar y conectar", "Verify & connect")
+        default: return store.language.tr("Empezar", "Get started")
         }
     }
 
@@ -187,7 +190,7 @@ struct OnboardingView: View {
         let cleanURL = brokerURL.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanURL.isEmpty, !cleanToken.isEmpty else {
-            localError = "Introduce URL HTTPS y token del broker."
+            localError = store.language.tr("Introduce URL HTTPS y token del broker.", "Enter the broker HTTPS URL and token.")
             return
         }
 

@@ -48,26 +48,26 @@ struct SettingsView: View {
                             Button(role: .destructive) {
                                 store.removeProfile(profile.id)
                             } label: {
-                                Label("Eliminar", systemImage: "trash")
+                                Label(store.language.tr("Eliminar", "Delete"), systemImage: "trash")
                             }
                         }
                     }
                     Button {
                         store.showOnboarding = true
                     } label: {
-                        Label("Anadir o reconfigurar perfil", systemImage: "plus.circle.fill")
+                        Label(store.language.tr("Anadir o reconfigurar perfil", "Add or reconfigure profile"), systemImage: "plus.circle.fill")
                     }
                 }
 
                 Section(store.language.tr("Inicio y ancla", "Home & anchor")) {
                     if !store.primarySessions.isEmpty {
-                        Picker("Conversacion ancla", selection: Binding(
+                        Picker(store.language.tr("Conversacion ancla", "Anchor conversation"), selection: Binding(
                             get: { store.anchorSession?.id ?? "" },
                             set: { newId in
                                 if !newId.isEmpty {
                                     store.setAnchorSession(newId)
                                     if let title = store.sessions.first(where: { $0.id == newId })?.title {
-                                        store.showNotice("Ancla: \(title)")
+                                        store.showNotice(store.language.tr("Ancla: \(title)", "Anchor: \(title)"))
                                     }
                                 }
                             }
@@ -80,11 +80,11 @@ struct SettingsView: View {
 
                     let isEnterprise = store.activeProfile?.profile.isEnterpriseSafe == true
                     let availableShortcuts = ExtensionRegistry.modules.filter { !isEnterprise || $0.enterpriseSafe }
-                    Picker("Acceso directo superior", selection: Binding(
+                    Picker(store.language.tr("Acceso directo superior", "Top shortcut"), selection: Binding(
                         get: { store.homeShortcutModuleId },
                         set: { store.setHomeShortcutModuleId($0) }
                     )) {
-                        Text("Ninguno").tag("")
+                        Text(store.language.tr("Ninguno", "None")).tag("")
                         ForEach(availableShortcuts) { mod in
                             Text(mod.title).tag(mod.id)
                         }
@@ -92,7 +92,7 @@ struct SettingsView: View {
                 }
 
                 Section(store.language.tr("Tema visual", "Visual theme")) {
-                    Picker("Ambiente", selection: Binding(
+                    Picker(store.language.tr("Ambiente", "Atmosphere"), selection: Binding(
                         get: { store.themePreference },
                         set: { store.setThemePreference($0) }
                     )) {
@@ -104,13 +104,13 @@ struct SettingsView: View {
                     if store.themePreference == .auto {
                         HStack {
                             Label(
-                                store.autoWeatherSummary ?? "Ajustando segun hora y clima...",
+                                store.autoWeatherSummary ?? store.language.tr("Ajustando segun hora y clima...", "Adjusting by time & weather..."),
                                 systemImage: "cloud.sun.fill"
                             )
                             .font(.caption)
                             .foregroundStyle(palette.textSecondary)
                             Spacer()
-                            Button("Actualizar") {
+                            Button(store.language.tr("Actualizar", "Refresh")) {
                                 Task { await store.refreshAutoTheme(force: true) }
                             }
                             .font(.caption.weight(.semibold))
@@ -155,37 +155,40 @@ struct SettingsView: View {
                 }
 
                 Section(store.language.tr("Voz y sintesis", "Voice & speech")) {
-                    Toggle("Leer resumen al terminar tarea", isOn: Binding(
+                    Toggle(store.language.tr("Leer resumen al terminar tarea", "Read summary when task finishes"), isOn: Binding(
                         get: { store.ttsEnabled },
                         set: { store.setTTSEnabled($0) }
                     ))
-                    Toggle("Revisar transcripcion antes de enviar", isOn: Binding(
+                    Toggle(store.language.tr("Revisar transcripcion antes de enviar", "Review transcription before sending"), isOn: Binding(
                         get: { store.reviewVoiceBeforeSend },
                         set: { store.setReviewVoiceBeforeSend($0) }
                     ))
                     HStack {
-                        Text("Voz activa")
+                        Text(store.language.tr("Voz activa", "Active voice"))
                         Spacer()
                         Text(SpeechSynthesizer.shared.activeVoiceDescription())
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    Button("Probar voz") {
-                        SpeechSynthesizer.shared.speakConcise("Hola. Soy \(store.assistantName). Esta es una prueba breve de sintesis.")
+                    Button(store.language.tr("Probar voz", "Test voice")) {
+                        SpeechSynthesizer.shared.speakConcise(store.language.tr(
+                            "Hola. Soy \(store.assistantName). Esta es una prueba breve de sintesis.",
+                            "Hello. I am \(store.assistantName). This is a short speech test."
+                        ))
                     }
                 }
 
                 Section(store.language.tr("Notificaciones y Watch", "Notifications & Watch")) {
                     if let status = notifStatus {
                         HStack {
-                            Text("ntfy configurado")
+                            Text(store.language.tr("ntfy configurado", "ntfy configured"))
                             Spacer()
-                            Text(status.ntfyConfigured ? "Si" : "No")
+                            Text(status.ntfyConfigured ? store.language.tr("Si", "Yes") : store.language.tr("No", "No"))
                                 .foregroundStyle(status.ntfyConfigured ? palette.speaking : palette.waiting)
                         }
                         if let ok = status.lastOkAt {
                             HStack {
-                                Text("Ultimo envio OK")
+                                Text(store.language.tr("Ultimo envio OK", "Last successful send"))
                                 Spacer()
                                 Text(String(ok.prefix(19)).replacingOccurrences(of: "T", with: " "))
                                     .font(.caption)
@@ -193,7 +196,7 @@ struct SettingsView: View {
                             }
                         }
                     }
-                    Button("Enviar push de prueba") {
+                    Button(store.language.tr("Enviar push de prueba", "Send test push")) {
                         Task { await runTestPush() }
                     }
                     if let testPushMessage {
@@ -201,9 +204,9 @@ struct SettingsView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    Button("Sincronizar con Apple Watch") {
+                    Button(store.language.tr("Sincronizar con Apple Watch", "Sync with Apple Watch")) {
                         store.syncWatchContext()
-                        store.showNotice("Contexto enviado al Watch")
+                        store.showNotice(store.language.tr("Contexto enviado al Watch", "Context sent to Watch"))
                     }
                 }
             }
@@ -222,7 +225,10 @@ struct SettingsView: View {
         guard let client = store.activeClient else { return }
         do {
             let res = try await client.sendTestPush()
-            testPushMessage = "Estado: \(res.status) · ntfy enviado: \(res.ntfySent == true ? "si" : "no")"
+            testPushMessage = store.language.tr(
+                "Estado: \(res.status) · ntfy enviado: \(res.ntfySent == true ? "si" : "no")",
+                "Status: \(res.status) · ntfy sent: \(res.ntfySent == true ? "yes" : "no")"
+            )
             notifStatus = try? await client.notificationStatus()
         } catch {
             testPushMessage = error.localizedDescription
