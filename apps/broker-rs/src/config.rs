@@ -577,16 +577,14 @@ impl BrokerConfig {
         scoped
     }
 
-    /// Return whether task tracking is enabled for the active security profile.
+    /// Return whether task tracking is enabled when a supported provider is selected.
     ///
-    /// Under `enterprise_safe`, only `"jira"` and `"local_markdown"` are permitted;
-    /// `"notion"`, `"none"`, and unknown providers remain disabled.
+    /// Supported providers (`"jira"`, `"local_markdown"`, `"notion"`) are opt-in and
+    /// remain usable under both `personal` and `enterprise_safe` profiles when configured;
+    /// `"none"` and empty values remain disabled.
     #[must_use]
     pub fn trackers_enabled(&self) -> bool {
         let provider = self.tracker_provider.trim().to_ascii_lowercase();
-        if self.profile.is_enterprise_safe() {
-            return matches!(provider.as_str(), "jira" | "local_markdown");
-        }
         !provider.is_empty() && provider != "none"
     }
 }

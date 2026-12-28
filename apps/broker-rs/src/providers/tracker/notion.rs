@@ -22,7 +22,6 @@ pub struct NotionProvider {
     api_token: String,
     database_id: String,
     base_url: String,
-    enterprise_safe: bool,
     client: Client,
 }
 
@@ -42,21 +41,17 @@ impl NotionProvider {
         api_token: &str,
         database_id: &str,
         base_url: &str,
-        enterprise_safe: bool,
+        _enterprise_safe: bool,
     ) -> Self {
         Self {
             api_token: api_token.trim().to_string(),
             database_id: database_id.trim().to_string(),
             base_url: base_url.trim().trim_end_matches('/').to_string(),
-            enterprise_safe,
             client: build_http_client(),
         }
     }
 
     fn ensure_allowed(&self) -> Result<(), TrackerError> {
-        if self.enterprise_safe {
-            return Err(TrackerError::Disabled);
-        }
         if self.api_token.is_empty() {
             return Err(TrackerError::NotConfigured(
                 "notion_api_token is not configured".to_string(),

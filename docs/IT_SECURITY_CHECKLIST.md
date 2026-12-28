@@ -32,7 +32,7 @@ Use this checklist before connecting **AI Portable Assistant (`AIPA`)** to a com
 ## 4. Data Privacy & Notifications
 - [ ] External push notifications (`ntfy`) emit **Blind Push** messages only (no prompts, code snippets, paths, or repo names).
 - [ ] Voice transcription runs offline via local `whisper-cli`; external cloud transcription endpoints are rejected under `enterprise_safe`.
-- [ ] Trackers: `notion` is disabled automatically under `enterprise_safe`; only `jira` or `local_markdown` are allowed.
+- [ ] Trackers: `jira`, `local_markdown`, and `notion` are opt-in and only active when explicitly selected and configured (`none` disables tracking).
 - [ ] `audit.jsonl` retention and access comply with corporate logging policy.
 
 ## 5. Sign-Off

@@ -82,8 +82,6 @@ pub enum SetupError {
     InvalidAgentWorkspace(String),
     #[error("unsupported tracker provider '{0}' (expected none, jira, local_markdown, or notion)")]
     InvalidTrackerProvider(String),
-    #[error("tracker provider '{0}' is not permitted under enterprise_safe profile")]
-    DisallowedTrackerForProfile(String),
     #[error("unsupported network mode '{0}' (expected loopback, tailscale, or lan_tls)")]
     InvalidNetworkMode(String),
     #[error(
@@ -191,7 +189,7 @@ fn write_setup_bundle_with_bridge_port(
 ) -> Result<SetupOutcome, SetupError> {
     let agents = normalize_agent_list(&answers.agent_provider)?;
     let agent_provider = agents[0].to_string();
-    let tracker_provider = normalize_tracker_provider(answers.profile, &answers.tracker_provider)?;
+    let tracker_provider = normalize_tracker_provider(&answers.tracker_provider)?;
     let network_mode = normalize_network_mode(&answers.network_mode)?;
     let bind_addr = validate_bind_addr(&answers.bind_addr)?;
     let default_cfg = BrokerConfig::default();
@@ -425,17 +423,10 @@ fn validate_agent_workspaces(
     Ok(out)
 }
 
-fn normalize_tracker_provider(profile: SecurityProfile, raw: &str) -> Result<String, SetupError> {
+fn normalize_tracker_provider(raw: &str) -> Result<String, SetupError> {
     let normalized = raw.trim().to_ascii_lowercase();
     match normalized.as_str() {
-        "none" | "jira" | "local_markdown" => Ok(normalized),
-        "notion" => {
-            if profile.is_enterprise_safe() {
-                Err(SetupError::DisallowedTrackerForProfile(normalized))
-            } else {
-                Ok(normalized)
-            }
-        }
+        "none" | "jira" | "local_markdown" | "notion" => Ok(normalized),
         _ => Err(SetupError::InvalidTrackerProvider(raw.trim().to_string())),
     }
 }

@@ -417,7 +417,7 @@ fn write_setup_bundle_rejects_empty_and_nonexistent_workspaces() {
 }
 
 #[test]
-fn write_setup_bundle_rejects_notion_under_enterprise_safe() {
+fn write_setup_bundle_allows_notion_under_enterprise_safe() {
     let output = TempDir::new().expect("create output tempdir");
     let workspace = TempDir::new().expect("create workspace tempdir");
 
@@ -434,7 +434,9 @@ fn write_setup_bundle_rejects_notion_under_enterprise_safe() {
         agent_workspaces: Default::default(),
     };
 
-    assert!(write_setup_bundle(output.path(), &answers).is_err());
+    let outcome = write_setup_bundle(output.path(), &answers)
+        .expect("notion should be allowed as an opt-in tracker under enterprise_safe");
+    assert!(outcome.pairing_uri.contains("tracker=notion"));
 }
 
 #[test]

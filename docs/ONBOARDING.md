@@ -66,11 +66,11 @@ Under `enterprise_safe`, external pushes use redacted **Blind Push** payloads (s
 
 | Option | Values | Notes |
 | :--- | :--- | :--- |
-| `--profile` | `enterprise_safe` (default), `personal` | `enterprise_safe` locks workspaces, blocks Notion/consumer plugins, enforces TLS/loopback, and redacts push alerts. |
+| `--profile` | `enterprise_safe` (default), `personal` | `enterprise_safe` locks workspaces, enforces TLS/loopback, and redacts push alerts. |
 | `--agent` | Any supported agent or comma-separated list | `copilot` routes through `vscode-aipa-bridge` on `127.0.0.1:8766`. The first agent is the default; the app lets you pick one per new chat. Agent roles are user-configured, not hard-coded. |
 | `--agent-workspace` | `<agent>=<path>` (repeatable) | Limits the agent's sessions to these directories inside `--workspace`. Required for every agent in any multi-agent setup; roots assigned to different agents must not overlap. |
 | `--copilot-bridge-port` | `1024`–`65535` | Sets this broker's local Copilot bridge endpoint; defaults to `8766`. It must differ from the broker port. This does not start or configure a separate bridge. |
-| `--tracker` | `none` (default), `local_markdown`, `jira`, `notion` | `notion` is rejected under `enterprise_safe`. |
+| `--tracker` | `none` (default), `local_markdown`, `jira`, `notion` | Optional; choose whichever tracker fits your workflow (none are required). |
 | `--network-mode` | `loopback` (default), `tailscale`, `lan_tls` | `tailscale` + `--public-host <node>.<tailnet>.ts.net` generates an `https://` MagicDNS URI while binding `127.0.0.1:8765` safely. |
 | `--ntfy-auto` | *(flag)* | Generates a random unguessable `aipa-<uuid>` topic automatically. |
 

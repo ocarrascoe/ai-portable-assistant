@@ -374,7 +374,7 @@ fn trackers_enabled_respects_enterprise_safe_and_personal_rules() {
     assert!(cfg.trackers_enabled());
 
     cfg.tracker_provider = "notion".to_string();
-    assert!(!cfg.trackers_enabled());
+    assert!(cfg.trackers_enabled());
 
     cfg.tracker_provider = "none".to_string();
     assert!(!cfg.trackers_enabled());
@@ -498,13 +498,13 @@ async fn local_markdown_fails_closed_when_allowed_workspaces_empty_under_enterpr
 }
 
 #[tokio::test]
-async fn notion_provider_blocked_in_enterprise_safe_and_works_in_personal() {
+async fn notion_provider_allowed_when_configured_in_enterprise_safe_and_personal() {
     let (notion_url, _mock_state) = spawn_mock_notion().await;
     let workspace = TempDir::new().expect("create workspace");
     let token = "tracker-route-token";
 
-    // EnterpriseSafe blocks Notion even if configured
-    let blocked_cfg = BrokerConfig {
+    // EnterpriseSafe allows Notion when explicitly selected and configured
+    let notion_cfg = BrokerConfig {
         profile: SecurityProfile::EnterpriseSafe,
         tracker_provider: "notion".to_string(),
         notion_api_token: "test-notion-token".to_string(),
@@ -514,8 +514,9 @@ async fn notion_provider_blocked_in_enterprise_safe_and_works_in_personal() {
         audit_log_path: workspace.path().join("audit.jsonl"),
         ..BrokerConfig::default()
     };
-    let blocked_app = build_router(Arc::new(AppState::new(blocked_cfg)));
-    let blocked_res = blocked_app
+    assert!(notion_cfg.trackers_enabled());
+    let notion_app = build_router(Arc::new(AppState::new(notion_cfg)));
+    let notion_res = notion_app
         .oneshot(
             Request::builder()
                 .uri("/v1/trackers/items")
@@ -525,11 +526,11 @@ async fn notion_provider_blocked_in_enterprise_safe_and_works_in_personal() {
         )
         .await
         .expect("response");
-    assert_eq!(blocked_res.status(), StatusCode::FORBIDDEN);
+    assert_ne!(notion_res.status(), StatusCode::FORBIDDEN);
 
-    // Personal allows Notion
+    // Works cleanly against mock API regardless of profile
     let notion_provider =
-        NotionProvider::with_base_url("test-notion-token", "db-test-1", &notion_url, false);
+        NotionProvider::with_base_url("test-notion-token", "db-test-1", &notion_url, true);
     let items = notion_provider
         .list_items()
         .await
