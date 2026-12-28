@@ -48,6 +48,12 @@ extension AppStore {
         }
     }
 
+    public func setLanguage(_ next: AppLanguage) {
+        language = next
+        defaults.set(next.rawValue, forKey: Self.languageKey)
+        showNotice(next.tr("Idioma: Español", "Language: English"))
+    }
+
     public func setTTSEnabled(_ enabled: Bool) {
         ttsEnabled = enabled
         defaults.set(enabled, forKey: Self.ttsKey)

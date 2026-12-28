@@ -28,7 +28,7 @@ struct ModulesView: View {
             List {
                 if let client = store.activeClient {
                     if !publicModules.isEmpty {
-                        Section("Modulos activos") {
+                        Section(store.language.tr("Modulos activos", "Active modules")) {
                             ForEach(publicModules) { mod in
                                 moduleRow(mod, client: client)
                             }
@@ -41,14 +41,14 @@ struct ModulesView: View {
                                 moduleRow(mod, client: client)
                             }
                         } header: {
-                            Label("Privados · Face ID", systemImage: "lock.shield.fill")
+                            Label(store.language.tr("Privados · Face ID", "Private · Face ID"), systemImage: "lock.shield.fill")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(palette.accentPrimary)
                         }
                     }
                 }
 
-                Section("Extensiones modulares") {
+                Section(store.language.tr("Extensiones modulares", "Modular extensions")) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Arquitectura de extensiones")
                             .font(.subheadline.weight(.semibold))
@@ -63,7 +63,7 @@ struct ModulesView: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(palette.background)
-            .navigationTitle("Modulos")
+            .navigationTitle(store.language.tr("Modulos", "Modules"))
             .refreshable { await store.refreshAll() }
             .overlay {
                 if activeModules.isEmpty {

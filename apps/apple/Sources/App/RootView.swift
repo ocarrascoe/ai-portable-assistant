@@ -49,6 +49,7 @@ struct RootView: View {
         .animation(.easeInOut(duration: 0.2), value: store.errorBanner)
         .animation(.easeInOut(duration: 0.2), value: store.statusNotice)
         .sensoryFeedback(.impact(weight: .light), trigger: store.hapticTrigger)
+        .environment(\.locale, store.language.locale)
         .sheet(isPresented: $showApprovalsSheet) {
             ApprovalsView(store: store)
         }
@@ -58,50 +59,50 @@ struct RootView: View {
     private var compactTabLayout: some View {
         if #available(iOS 18, *) {
             TabView(selection: $store.selectedTab) {
-                Tab("Inicio", systemImage: "sparkles", value: RootTab.home) {
+                Tab(store.language.tr("Inicio", "Home"), systemImage: "sparkles", value: RootTab.home) {
                     HomeGalaxyView(store: store, recorder: recorder, onOpenApprovals: { showApprovalsSheet = true })
                 }
                 .badge(store.pendingApprovals.count)
 
-                Tab("Chats", systemImage: "bubble.left.and.bubble.right.fill", value: RootTab.sessions) {
+                Tab(store.language.tr("Chats", "Chats"), systemImage: "bubble.left.and.bubble.right.fill", value: RootTab.sessions) {
                     SessionsListView(store: store, recorder: recorder)
                 }
                 .badge(store.unreadSessions.count)
 
-                Tab("Proyectos", systemImage: "checklist", value: RootTab.projects) {
+                Tab(store.language.tr("Proyectos", "Projects"), systemImage: "checklist", value: RootTab.projects) {
                     ProjectsView(store: store)
                 }
 
-                Tab("Modulos", systemImage: "square.grid.2x2.fill", value: RootTab.modules) {
+                Tab(store.language.tr("Modulos", "Modules"), systemImage: "square.grid.2x2.fill", value: RootTab.modules) {
                     ModulesView(store: store)
                 }
 
-                Tab("Ajustes", systemImage: "gearshape.fill", value: RootTab.settings) {
+                Tab(store.language.tr("Ajustes", "Settings"), systemImage: "gearshape.fill", value: RootTab.settings) {
                     SettingsView(store: store)
                 }
             }
         } else {
             TabView(selection: $store.selectedTab) {
                 HomeGalaxyView(store: store, recorder: recorder, onOpenApprovals: { showApprovalsSheet = true })
-                    .tabItem { Label("Inicio", systemImage: "sparkles") }
+                    .tabItem { Label(store.language.tr("Inicio", "Home"), systemImage: "sparkles") }
                     .badge(store.pendingApprovals.count)
                     .tag(RootTab.home)
 
                 SessionsListView(store: store, recorder: recorder)
-                    .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right.fill") }
+                    .tabItem { Label(store.language.tr("Chats", "Chats"), systemImage: "bubble.left.and.bubble.right.fill") }
                     .badge(store.unreadSessions.count)
                     .tag(RootTab.sessions)
 
                 ProjectsView(store: store)
-                    .tabItem { Label("Proyectos", systemImage: "checklist") }
+                    .tabItem { Label(store.language.tr("Proyectos", "Projects"), systemImage: "checklist") }
                     .tag(RootTab.projects)
 
                 ModulesView(store: store)
-                    .tabItem { Label("Modulos", systemImage: "square.grid.2x2.fill") }
+                    .tabItem { Label(store.language.tr("Modulos", "Modules"), systemImage: "square.grid.2x2.fill") }
                     .tag(RootTab.modules)
 
                 SettingsView(store: store)
-                    .tabItem { Label("Ajustes", systemImage: "gearshape.fill") }
+                    .tabItem { Label(store.language.tr("Ajustes", "Settings"), systemImage: "gearshape.fill") }
                     .tag(RootTab.settings)
             }
         }

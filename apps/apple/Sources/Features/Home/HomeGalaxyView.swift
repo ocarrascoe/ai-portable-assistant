@@ -63,11 +63,16 @@ struct HomeGalaxyView: View {
     }
 
     private var orbStateLabel: String {
-        if recorder.isRecording { return "Escuchando..." }
-        if recorder.isTranscribing { return "Transcribiendo..." }
-        if !store.pendingApprovals.isEmpty { return "Accion requerida (\(store.pendingApprovals.count))" }
-        if store.hasActiveAgents { return "Agentes trabajando" }
-        return "Listo"
+        if recorder.isRecording { return store.language.tr("Escuchando...", "Listening...") }
+        if recorder.isTranscribing { return store.language.tr("Transcribiendo...", "Transcribing...") }
+        if !store.pendingApprovals.isEmpty {
+            return store.language.tr(
+                "Accion requerida (\(store.pendingApprovals.count))",
+                "Action required (\(store.pendingApprovals.count))"
+            )
+        }
+        if store.hasActiveAgents { return store.language.tr("Agentes trabajando", "Agents working") }
+        return store.language.tr("Listo", "Ready")
     }
 
     var body: some View {
@@ -529,11 +534,11 @@ struct HomeGalaxyView: View {
                 Image(systemName: "sun.horizon.fill")
                     .font(.subheadline)
                     .foregroundStyle(palette.accentWarm)
-                Text("Resumen del dia")
+                Text(store.language.tr("Resumen del dia", "Daily briefing"))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(palette.textPrimary)
                 Spacer()
-                Text("\(openTasks) tarea(s) · \(unreadCount) sin leer")
+                Text(store.language.tr("\(openTasks) tarea(s) · \(unreadCount) sin leer", "\(openTasks) task(s) · \(unreadCount) unread"))
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(palette.textSecondary)
                 Image(systemName: "chevron.right")
@@ -549,7 +554,7 @@ struct HomeGalaxyView: View {
 
     private var floatingComposer: some View {
         HStack(spacing: 8) {
-            TextField("Mensaje al ancla...", text: $draftMessage, axis: .vertical)
+            TextField(store.language.tr("Mensaje al ancla...", "Message anchor..."), text: $draftMessage, axis: .vertical)
                 .lineLimit(1...4)
                 .focused($isDraftFocused)
                 .padding(.leading, 8)

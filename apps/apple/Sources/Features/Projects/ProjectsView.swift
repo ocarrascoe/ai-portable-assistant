@@ -67,7 +67,7 @@ struct ProjectsView: View {
                 }
             }
             .background(palette.background)
-            .navigationTitle("Proyectos")
+            .navigationTitle(store.language.tr("Proyectos", "Projects"))
             .toolbar {
                 if sizeClass == .regular {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -112,7 +112,7 @@ struct ProjectsView: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     let totalOpen = store.trackerItems.filter { $0.bucket != .done }.count
-                    projectChip(id: "ALL", title: "Todos (\(totalOpen))")
+                    projectChip(id: "ALL", title: store.language.tr("Todos (\(totalOpen))", "All (\(totalOpen))"))
                     ForEach(projectGroups, id: \.name) { group in
                         projectChip(id: group.name, title: "\(group.name) (\(group.openCount))")
                     }
@@ -124,12 +124,21 @@ struct ProjectsView: View {
             if !(sizeClass == .regular && kanbanMode) {
                 Picker("Estado", selection: $statusFilter) {
                     ForEach(TaskFilter.allCases) { f in
-                        Text(f.rawValue).tag(f)
+                        Text(filterLabel(f)).tag(f)
                     }
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
             }
+        }
+    }
+
+    private func filterLabel(_ filter: TaskFilter) -> String {
+        switch filter {
+        case .pending: store.language.tr("Por hacer", "To Do")
+        case .inProgress: store.language.tr("En curso", "In Progress")
+        case .done: store.language.tr("Hechas", "Done")
+        case .all: store.language.tr("Todas", "All")
         }
     }
 

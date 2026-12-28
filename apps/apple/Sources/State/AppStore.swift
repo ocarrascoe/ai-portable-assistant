@@ -32,6 +32,7 @@ public final class AppStore {
     public var activeProfileId: String?
     public var themeId: AipaThemeId = .bosque
     public var themePreference: AipaThemePreference = .auto
+    public var language: AppLanguage = AppLanguage.resolveDefault()
     public var autoWeatherSummary: String?
     public var ttsEnabled: Bool = false
     public var reviewVoiceBeforeSend: Bool = false
@@ -86,6 +87,7 @@ public final class AppStore {
     static let activeProfileKey = "aipa_native_active_profile_v1"
     static let themeKey = "aipa_native_theme_v1"
     static let themePreferenceKey = "aipa_native_theme_pref_v1"
+    static let languageKey = "aipa_native_language_v1"
     static let ttsKey = "aipa_native_tts_v1"
     static let reviewVoiceKey = "aipa_native_review_voice_v1"
     static let homeShortcutKey = "aipa_native_home_shortcut_v1"
@@ -179,6 +181,12 @@ public final class AppStore {
             themePreference = parsedPref
         } else {
             themePreference = .auto
+        }
+        if let rawLang = defaults.string(forKey: Self.languageKey),
+           let parsedLang = AppLanguage(rawValue: rawLang) {
+            language = parsedLang
+        } else {
+            language = AppLanguage.resolveDefault()
         }
         ttsEnabled = defaults.bool(forKey: Self.ttsKey)
         reviewVoiceBeforeSend = defaults.bool(forKey: Self.reviewVoiceKey)

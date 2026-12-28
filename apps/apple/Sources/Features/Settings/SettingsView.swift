@@ -11,7 +11,19 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Perfiles conectados") {
+                Section(store.language.tr("Idioma", "Language")) {
+                    Picker(store.language.tr("Idioma de la app", "App language"), selection: Binding(
+                        get: { store.language },
+                        set: { store.setLanguage($0) }
+                    )) {
+                        ForEach(AppLanguage.allCases) { lang in
+                            Text(lang.displayName).tag(lang)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                Section(store.language.tr("Perfiles conectados", "Connected profiles")) {
                     ForEach(store.profiles) { profile in
                         Button {
                             store.selectProfile(profile.id)
@@ -47,7 +59,7 @@ struct SettingsView: View {
                     }
                 }
 
-                Section("Inicio y ancla") {
+                Section(store.language.tr("Inicio y ancla", "Home & anchor")) {
                     if !store.primarySessions.isEmpty {
                         Picker("Conversacion ancla", selection: Binding(
                             get: { store.anchorSession?.id ?? "" },
@@ -79,7 +91,7 @@ struct SettingsView: View {
                     }
                 }
 
-                Section("Tema visual") {
+                Section(store.language.tr("Tema visual", "Visual theme")) {
                     Picker("Ambiente", selection: Binding(
                         get: { store.themePreference },
                         set: { store.setThemePreference($0) }
@@ -142,7 +154,7 @@ struct SettingsView: View {
                     .scrollIndicators(.hidden)
                 }
 
-                Section("Voz y sintesis") {
+                Section(store.language.tr("Voz y sintesis", "Voice & speech")) {
                     Toggle("Leer resumen al terminar tarea", isOn: Binding(
                         get: { store.ttsEnabled },
                         set: { store.setTTSEnabled($0) }
@@ -163,7 +175,7 @@ struct SettingsView: View {
                     }
                 }
 
-                Section("Notificaciones y Watch") {
+                Section(store.language.tr("Notificaciones y Watch", "Notifications & Watch")) {
                     if let status = notifStatus {
                         HStack {
                             Text("ntfy configurado")
@@ -197,7 +209,7 @@ struct SettingsView: View {
             }
             .scrollContentBackground(.hidden)
             .background(palette.background)
-            .navigationTitle("Ajustes")
+            .navigationTitle(store.language.tr("Ajustes", "Settings"))
             .task {
                 if let client = store.activeClient {
                     notifStatus = try? await client.notificationStatus()

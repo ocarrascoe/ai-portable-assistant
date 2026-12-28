@@ -43,7 +43,7 @@ struct SessionsListView: View {
         NavigationStack {
             List {
                 if showArchived {
-                    Section("Archivadas") {
+                    Section(store.language.tr("Archivadas", "Archived")) {
                         ForEach(filteredSessions) { session in
                             sessionListRow(session)
                         }
@@ -53,7 +53,7 @@ struct SessionsListView: View {
                         Section {
                             sessionListRow(anchor)
                         } header: {
-                            Label("Ancla", systemImage: "anchor.circle.fill")
+                            Label(store.language.tr("Ancla", "Anchor"), systemImage: "anchor.circle.fill")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(palette.accentPrimary)
                         }
@@ -65,7 +65,7 @@ struct SessionsListView: View {
                                 sessionListRow(session)
                             }
                         } header: {
-                            Label("Fijadas", systemImage: "pin.fill")
+                            Label(store.language.tr("Fijadas", "Pinned"), systemImage: "pin.fill")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(palette.accentWarm)
                         }
@@ -77,7 +77,7 @@ struct SessionsListView: View {
                                 sessionListRow(session)
                             }
                         } header: {
-                            Text("Conversaciones")
+                            Text(store.language.tr("Conversaciones", "Conversations"))
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(palette.textSecondary)
                         }
@@ -87,9 +87,9 @@ struct SessionsListView: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(palette.background)
-            .searchable(text: $searchText, prompt: "Buscar conversaciones")
+            .searchable(text: $searchText, prompt: store.language.tr("Buscar conversaciones", "Search conversations"))
             .refreshable { await store.refreshAll() }
-            .navigationTitle("Conversaciones")
+            .navigationTitle(store.language.tr("Conversaciones", "Conversations"))
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
