@@ -112,7 +112,12 @@ struct TranscriptView: View {
                         }
 
                         ForEach(store.transcript) { msg in
-                            TranscriptBubble(message: msg, palette: palette)
+                            TranscriptBubble(
+                                message: msg,
+                                palette: palette,
+                                sessionId: session.id,
+                                client: store.activeClient
+                            )
                                 .id(msg.id)
                         }
 

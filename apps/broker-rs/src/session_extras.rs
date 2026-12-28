@@ -1024,6 +1024,39 @@ pub fn read_session_artifact(
     })
 }
 
+pub fn read_session_artifact_image(
+    brain_dir: &Path,
+    session_id: &str,
+    filename: &str,
+) -> Result<PathBuf, AgentError> {
+    let safe_id = validate_single_segment_id(session_id, "session_id")?;
+    let safe_name = validate_single_segment_id(filename, "filename")?;
+    let ext = Path::new(safe_name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    if !matches!(
+        ext.as_str(),
+        "png" | "jpg" | "jpeg" | "webp" | "heic" | "heif" | "gif"
+    ) {
+        return Err(AgentError::BadRequest(
+            "only image artifacts can be served".to_string(),
+        ));
+    }
+
+    let session_dir = brain_dir.join(safe_id);
+    let canonical_base = fs::canonicalize(&session_dir)
+        .map_err(|_| AgentError::SessionNotFound(session_id.to_string()))?;
+    let target = fs::canonicalize(session_dir.join(safe_name))
+        .map_err(|_| AgentError::InteractionNotFound(safe_name.to_string()))?;
+
+    if !target.starts_with(&canonical_base) || !target.is_file() {
+        return Err(AgentError::BadRequest("invalid image path".to_string()));
+    }
+    Ok(target)
+}
+
 pub fn save_session_attachment(
     attachments_root: &Path,
     session_id: &str,

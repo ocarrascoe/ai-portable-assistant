@@ -27,9 +27,9 @@ use crate::providers::agent::{
 use crate::security::{self, AuditEntry, append_audit_log};
 use crate::session_extras::{
     default_antigravity_brain_dir, default_antigravity_db_path, enrich_sessions_metadata,
-    list_session_artifacts, read_session_artifact, read_session_attachment,
-    save_conversation_model, save_session_annotation, save_session_attachment,
-    validate_single_segment_id,
+    list_session_artifacts, read_session_artifact, read_session_artifact_image,
+    read_session_attachment, save_conversation_model, save_session_annotation,
+    save_session_attachment, validate_single_segment_id,
 };
 
 const DEVICE_ID_HEADER: &str = "X-Device-Id";
@@ -145,6 +145,10 @@ pub fn router() -> Router<Arc<AppState>> {
         .route(
             "/v1/agents/sessions/{id}/artifacts/{name}",
             get(read_artifact_handler),
+        )
+        .route(
+            "/v1/agents/sessions/{id}/artifacts/image/{name}",
+            get(read_artifact_image_handler),
         )
         .route(
             "/v1/agents/sessions/{id}/attachments",
@@ -752,6 +756,49 @@ async fn read_artifact_handler(
         Ok(detail) => Json(detail).into_response(),
         Err(err) => err.into_response(),
     }
+}
+
+async fn read_artifact_image_handler(
+    State(state): State<Arc<AppState>>,
+    Path((id, name)): Path<(String, String)>,
+) -> Response {
+    let session = match require_visible_session(&state, &id).await {
+        Ok(session) if session.provider == "antigravity" => session,
+        Ok(_) => return StatusCode::FORBIDDEN.into_response(),
+        Err(response) => return response,
+    };
+    let path =
+        match read_session_artifact_image(&default_antigravity_brain_dir(), &session.id, &name) {
+            Ok(p) => p,
+            Err(err) => return err.into_response(),
+        };
+    let bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(err) => {
+            return AgentError::ProviderFailure(format!("failed to read artifact image: {err}"))
+                .into_response();
+        }
+    };
+    let content_type = match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("webp") => "image/webp",
+        Some("heic") => "image/heic",
+        Some("heif") => "image/heif",
+        Some("gif") => "image/gif",
+        _ => "application/octet-stream",
+    };
+    (
+        StatusCode::OK,
+        [(axum::http::header::CONTENT_TYPE, content_type)],
+        bytes,
+    )
+        .into_response()
 }
 
 async fn upload_attachment_handler(

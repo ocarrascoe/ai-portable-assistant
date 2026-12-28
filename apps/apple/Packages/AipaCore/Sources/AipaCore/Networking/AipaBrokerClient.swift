@@ -412,6 +412,20 @@ public struct AipaBrokerClient: Sendable {
         _ = try await performRaw(authorizedRequest(url: url, method: "POST", contentType: "application/json", body: body))
     }
 
+    public func fetchSessionImageData(sessionId: String, source: String) async throws -> Data {
+        let filename = (source as NSString).lastPathComponent
+        let encodedId = sessionId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sessionId
+        let encodedName = filename.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? filename
+        let path: String
+        if source.contains("/attachments/") {
+            path = "/v1/agents/sessions/\(encodedId)/attachments/\(encodedName)"
+        } else {
+            path = "/v1/agents/sessions/\(encodedId)/artifacts/image/\(encodedName)"
+        }
+        let url = try makeURL(path: path)
+        return try await performRaw(authorizedRequest(url: url, method: "GET"))
+    }
+
     // MARK: - Generic Modular Extensions
 
     public func getExtensionData(path: String) async throws -> Data {

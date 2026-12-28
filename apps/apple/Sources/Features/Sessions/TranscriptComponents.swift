@@ -68,6 +68,8 @@ struct TypingWorkingBubble: View {
 struct TranscriptBubble: View {
     let message: TranscriptMessage
     let palette: AipaPalette
+    var sessionId: String? = nil
+    var client: AipaBrokerClient? = nil
 
     var body: some View {
         HStack {
@@ -76,7 +78,9 @@ struct TranscriptBubble: View {
                 MarkdownMessageView(
                     markdown: message.content,
                     isUser: message.isUser,
-                    palette: palette
+                    palette: palette,
+                    sessionId: sessionId,
+                    client: client
                 )
                 if !message.timestamp.isEmpty {
                     Text(String(message.timestamp.prefix(16)).replacingOccurrences(of: "T", with: " "))

@@ -8,6 +8,8 @@ struct MarkdownMessageView: View {
     let markdown: String
     let isUser: Bool
     let palette: AipaPalette
+    var sessionId: String? = nil
+    var client: AipaBrokerClient? = nil
 
     private var blocks: [MarkdownBlock] {
         MarkdownBlockParser.parse(markdown)
@@ -84,6 +86,16 @@ struct MarkdownMessageView: View {
                 case .codeBlock(let language, let code):
                     codeBlockView(language: language, code: code)
 
+                case .image(let alt, let source):
+                    ChatInlineImageView(
+                        alt: alt,
+                        source: source,
+                        sessionId: sessionId,
+                        client: client,
+                        isUser: isUser,
+                        palette: palette
+                    )
+
                 case .divider:
                     Divider()
                         .overlay(isUser ? Color.black.opacity(0.2) : palette.border)
@@ -155,7 +167,6 @@ struct MarkdownMessageView: View {
         )
     }
 }
-
 private struct MarkdownBlock: Identifiable {
     let id: Int
     let kind: Kind
@@ -167,10 +178,10 @@ private struct MarkdownBlock: Identifiable {
         case numbered(String, String)
         case quote(String)
         case codeBlock(String, String)
+        case image(String, String)
         case divider
     }
 }
-
 private enum MarkdownBlockParser {
     static func parse(_ source: String) -> [MarkdownBlock] {
         let lines = source.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
@@ -243,6 +254,13 @@ private enum MarkdownBlockParser {
                 flushQuote()
             }
 
+            if let image = parseImageLine(trimmed) {
+                flushParagraph()
+                blocks.append(MarkdownBlock(id: nextId, kind: .image(image.0, image.1)))
+                nextId += 1
+                continue
+            }
+
             if let heading = parseHeading(trimmed) {
                 flushParagraph()
                 blocks.append(MarkdownBlock(id: nextId, kind: .heading(heading.0, heading.1)))
@@ -275,6 +293,27 @@ private enum MarkdownBlockParser {
         return blocks
     }
 
+    private static func parseImageLine(_ line: String) -> (String, String)? {
+        guard line.hasPrefix("!["),
+              let closeBracket = line.firstIndex(of: "]"),
+              closeBracket < line.index(before: line.endIndex) else {
+            return nil
+        }
+        let openParenIdx = line.index(after: closeBracket)
+        guard line[openParenIdx] == "(",
+              line.hasSuffix(")") else {
+            return nil
+        }
+        let altStart = line.index(line.startIndex, offsetBy: 2)
+        let srcStart = line.index(after: openParenIdx)
+        let srcEnd = line.index(before: line.endIndex)
+        guard altStart <= closeBracket, srcStart < srcEnd else { return nil }
+        let alt = String(line[altStart..<closeBracket])
+        let src = String(line[srcStart..<srcEnd]).trimmingCharacters(in: .whitespaces)
+        guard !src.isEmpty else { return nil }
+        return (alt, src)
+    }
+
     private static func parseHeading(_ line: String) -> (Int, String)? {
         var level = 0
         for ch in line {
@@ -292,5 +331,109 @@ private enum MarkdownBlockParser {
         guard afterDot < line.endIndex, line[afterDot] == " " else { return nil }
         let restStart = line.index(after: afterDot)
         return (String(prefix), String(line[restStart...]))
+    }
+}
+
+private struct ChatInlineImageView: View {
+    let alt: String
+    let source: String
+    let sessionId: String?
+    let client: AipaBrokerClient?
+    let isUser: Bool
+    let palette: AipaPalette
+
+    #if canImport(UIKit)
+    @State private var uiImage: UIImage?
+    #endif
+    @State private var failed = false
+    @State private var showZoom = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            #if canImport(UIKit)
+            if let uiImage {
+                Button {
+                    showZoom = true
+                } label: {
+                    Image(uiImage: uiImage)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity, maxHeight: 320)
+                        .clipShape(.rect(cornerRadius: 12))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(palette.border.opacity(0.75), lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+                .sheet(isPresented: $showZoom) {
+                    NavigationStack {
+                        ZStack {
+                            Color.black.ignoresSafeArea()
+                            Image(uiImage: uiImage)
+                                .resizable()
+                                .scaledToFit()
+                                .padding(12)
+                        }
+                        .navigationTitle(alt.isEmpty ? "Image" : alt)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { showZoom = false }
+                            }
+                        }
+                    }
+                }
+            } else if failed {
+                Label(alt.isEmpty ? "Image unavailable" : alt, systemImage: "photo")
+                    .font(.caption)
+                    .foregroundStyle(isUser ? .black.opacity(0.7) : palette.textSecondary)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(palette.elevated.opacity(0.65), in: .rect(cornerRadius: 10))
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(alt.isEmpty ? "Loading image..." : alt)
+                        .font(.caption)
+                        .foregroundStyle(isUser ? .black.opacity(0.7) : palette.textSecondary)
+                        .lineLimit(2)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(palette.elevated.opacity(0.65), in: .rect(cornerRadius: 10))
+            }
+            #else
+            Label(alt.isEmpty ? "Image" : alt, systemImage: "photo")
+                .font(.caption)
+                .foregroundStyle(isUser ? .black.opacity(0.7) : palette.textSecondary)
+            #endif
+
+            if !alt.isEmpty {
+                Text(alt)
+                    .font(.caption2)
+                    .foregroundStyle(isUser ? .black.opacity(0.7) : palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .task(id: source) {
+            #if canImport(UIKit)
+            guard uiImage == nil else { return }
+            guard let sessionId, let client else {
+                failed = true
+                return
+            }
+            do {
+                let data = try await client.fetchSessionImageData(sessionId: sessionId, source: source)
+                if let img = UIImage(data: data) {
+                    uiImage = img
+                } else {
+                    failed = true
+                }
+            } catch {
+                failed = true
+            }
+            #endif
+        }
     }
 }
