@@ -166,4 +166,17 @@ public enum AvailableModels {
         ("sonnet", "Claude Sonnet 5.5"),
         ("opus", "Claude Opus 5.5"),
     ]
+
+    public static func icon(for id: String) -> String {
+        switch id.lowercased() {
+        case "helium": "wind"
+        case "hydrogen": "bolt.fill"
+        case "neon": "sparkles"
+        case "carbon": "hexagon.fill"
+        case "orchestrator": "point.3.connected.trianglepath.dotted"
+        case "sonnet": "text.bubble.fill"
+        case "opus": "crown.fill"
+        default: "cpu"
+        }
+    }
 }

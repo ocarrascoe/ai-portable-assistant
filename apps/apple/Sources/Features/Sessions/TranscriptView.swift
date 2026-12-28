@@ -179,9 +179,10 @@ struct TranscriptView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Picker("Modelo", selection: $selectedModel) {
-                        Text("Por defecto").tag("")
+                        Label("Por defecto", systemImage: "cpu").tag("")
                         ForEach(AvailableModels.catalog, id: \.id) { entry in
-                            Text(entry.label).tag(entry.id)
+                            Label(entry.label, systemImage: AvailableModels.icon(for: entry.id))
+                                .tag(entry.id)
                         }
                     }
                     Divider()
