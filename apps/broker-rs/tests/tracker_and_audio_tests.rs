@@ -301,6 +301,7 @@ impl AgentProvider for RecordingAgentProvider {
             preview: None,
             pinned: false,
             archived: false,
+            read_only: false,
         })
     }
 

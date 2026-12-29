@@ -212,6 +212,7 @@ async fn test_push_handler(State(state): State<Arc<AppState>>, headers: HeaderMa
             preview: None,
             pinned: false,
             archived: false,
+            read_only: false,
         };
         match send_ntfy_notification(
             &client,

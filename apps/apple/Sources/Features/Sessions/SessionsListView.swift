@@ -174,6 +174,7 @@ struct SessionsListView: View {
                     systemImage: session.archived ? "tray.and.arrow.up" : "archivebox"
                 )
             }
+            .disabled(!session.canAnnotate)
             if !session.archived {
                 Button {
                     Task { await togglePin(session) }
@@ -184,6 +185,7 @@ struct SessionsListView: View {
                     )
                 }
                 .tint(palette.accentWarm)
+                .disabled(!session.canAnnotate)
             }
         }
         .contextMenu {
@@ -207,6 +209,7 @@ struct SessionsListView: View {
                         systemImage: session.pinned ? "pin.slash" : "pin.fill"
                     )
                 }
+                .disabled(!session.canAnnotate)
 
                 Divider()
             }
@@ -219,6 +222,7 @@ struct SessionsListView: View {
                     systemImage: session.archived ? "tray.and.arrow.up" : "archivebox"
                 )
             }
+            .disabled(!session.canAnnotate)
         }
     }
 

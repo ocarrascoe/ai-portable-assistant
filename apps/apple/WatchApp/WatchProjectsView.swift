@@ -9,6 +9,7 @@ struct WatchProjectsView: View {
     let trackerProvider: String
     let items: [WatchTrackerItem]
     let activeSessionId: String?
+    let activeSessionReadOnly: Bool
     let isLoading: Bool
     let onRefresh: () -> Void
     let onDispatched: (String) -> Void
@@ -131,8 +132,8 @@ struct WatchProjectsView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(theme.accentPrimary)
-                        .disabled(sessionManager.config.safeReadOnlyMode || isDispatching)
-                        .watchPrimaryHandGesture(enabled: !sessionManager.config.safeReadOnlyMode && !isDispatching)
+                        .disabled(sessionManager.config.safeReadOnlyMode || activeSessionReadOnly || isDispatching)
+                        .watchPrimaryHandGesture(enabled: !sessionManager.config.safeReadOnlyMode && !activeSessionReadOnly && !isDispatching)
                     }
                     .padding(.horizontal, 4)
                 }
@@ -142,6 +143,7 @@ struct WatchProjectsView: View {
     }
 
     private func dispatch(_ item: WatchTrackerItem) async {
+        guard !activeSessionReadOnly else { return }
         guard sessionManager.connectionEpoch == connectionEpoch else { return }
         isDispatching = true
         defer { isDispatching = false }

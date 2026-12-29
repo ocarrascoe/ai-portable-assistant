@@ -5,6 +5,15 @@ import Testing
 
 @Suite("AipaCore Contract & Security Tests")
 struct AipaCoreTests {
+    @Test("Read-only session flag is backward compatible")
+    func readOnlySessionDecoding() throws {
+        let base = "\"id\":\"s1\",\"title\":\"Chat\",\"workspace\":\"/tmp\",\"status\":\"idle\""
+        let legacy = Data("{\(base)}".utf8)
+        let readOnly = Data("{\(base),\"read_only\":true}".utf8)
+        #expect(try JSONDecoder().decode(AgentSession.self, from: legacy).readOnly == false)
+        #expect(try JSONDecoder().decode(AgentSession.self, from: readOnly).readOnly == true)
+    }
+
     @Test("Tracker quick action uses the broker dispatch contract")
     func trackerQuickActionPayload() throws {
         let data = try JSONEncoder().encode(TrackerDispatchPayload(session_id: "session-1", action: .tests))

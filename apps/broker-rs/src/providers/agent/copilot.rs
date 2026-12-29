@@ -251,6 +251,7 @@ impl AgentProvider for GitHubCopilotProvider {
                             preview: None,
                             pinned: false,
                             archived: false,
+                            read_only: false,
                         },
                         transcript: Vec::new(),
                     }
@@ -302,6 +303,7 @@ impl AgentProvider for GitHubCopilotProvider {
                 .map(|s| s.chars().take(160).collect()),
             pinned: false,
             archived: false,
+            read_only: false,
         };
 
         {

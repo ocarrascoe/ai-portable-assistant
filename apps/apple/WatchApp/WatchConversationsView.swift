@@ -145,7 +145,7 @@ struct WatchConversationDetailView: View {
                         }
                     }
 
-                    if session.isRunning {
+                    if session.isRunning && !session.isReadOnly {
                         HStack(spacing: 6) {
                             ProgressView()
                                 .scaleEffect(0.75)
@@ -166,24 +166,30 @@ struct WatchConversationDetailView: View {
 
                     Divider()
 
-                    HStack(spacing: 6) {
-                        Button {
-                            Task { await handleVoiceReply() }
-                        } label: {
-                            Image(systemName: audioRecorder.isRecording ? "paperplane.fill" : "mic.fill")
-                                .font(.caption.bold())
-                                .frame(width: 36, height: 34)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(audioRecorder.isRecording ? theme.errorColor : theme.accentPrimary)
-                        .disabled(config.safeReadOnlyMode || isSending)
-
-                        TextField("Responder...", text: $replyText)
+                    if session.isReadOnly {
+                        Text("Solo lectura")
                             .font(.caption2)
-                            .onSubmit {
-                                Task { await sendReply() }
+                            .foregroundStyle(theme.textSecondary)
+                    } else {
+                        HStack(spacing: 6) {
+                            Button {
+                                Task { await handleVoiceReply() }
+                            } label: {
+                                Image(systemName: audioRecorder.isRecording ? "paperplane.fill" : "mic.fill")
+                                    .font(.caption.bold())
+                                    .frame(width: 36, height: 34)
                             }
+                            .buttonStyle(.borderedProminent)
+                            .tint(audioRecorder.isRecording ? theme.errorColor : theme.accentPrimary)
                             .disabled(config.safeReadOnlyMode || isSending)
+
+                            TextField("Responder...", text: $replyText)
+                                .font(.caption2)
+                                .onSubmit {
+                                    Task { await sendReply() }
+                                }
+                                .disabled(config.safeReadOnlyMode || isSending)
+                        }
                     }
 
                     if !feedback.isEmpty {
@@ -228,6 +234,7 @@ struct WatchConversationDetailView: View {
     }
 
     private func stopRun() async {
+        guard !session.isReadOnly else { return }
         guard sessionManager.connectionEpoch == connectionEpoch else { return }
         do {
             try await client.stopSession(config: config, sessionId: session.id)
@@ -243,6 +250,7 @@ struct WatchConversationDetailView: View {
     }
 
     private func sendReply() async {
+        guard !session.isReadOnly else { return }
         guard sessionManager.connectionEpoch == connectionEpoch else { return }
         let trimmed = replyText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -263,6 +271,7 @@ struct WatchConversationDetailView: View {
     }
 
     private func handleVoiceReply() async {
+        guard !session.isReadOnly else { return }
         guard sessionManager.connectionEpoch == connectionEpoch else { return }
         guard !config.safeReadOnlyMode else {
             feedback = WatchBrokerError.readOnlyLocked.localizedDescription

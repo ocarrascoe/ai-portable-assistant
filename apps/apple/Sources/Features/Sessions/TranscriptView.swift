@@ -63,7 +63,7 @@ struct TranscriptView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !liveSession.pendingInteractions.isEmpty {
+            if !liveSession.readOnly && !liveSession.pendingInteractions.isEmpty {
                 VStack(spacing: 8) {
                     ForEach(liveSession.pendingInteractions) { interaction in
                         if interaction.kind == "ask_question", !interaction.questions.isEmpty {
@@ -146,7 +146,7 @@ struct TranscriptView: View {
                                 .id(msg.id)
                         }
 
-                        if store.transcriptLiveRunning || liveSession.isRunning {
+                        if !liveSession.readOnly && (store.transcriptLiveRunning || liveSession.isRunning) {
                             TypingWorkingBubble(
                                 actionText: store.transcriptCurrentAction ?? "Trabajando...",
                                 palette: palette
@@ -201,21 +201,30 @@ struct TranscriptView: View {
             }
             .background(palette.background)
 
-            composerArea
+            if liveSession.readOnly {
+                Text("Solo lectura")
+                    .font(.caption)
+                    .foregroundStyle(palette.textSecondary)
+                    .padding()
+            } else {
+                composerArea
+            }
         }
         .navigationTitle(liveSession.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Picker("Modelo", selection: $selectedModel) {
-                        Label(store.language.tr("Por defecto", "Default"), systemImage: "cpu").tag("")
-                        ForEach(AvailableModels.catalog, id: \.id) { entry in
-                            Label(entry.label, systemImage: AvailableModels.icon(for: entry.id))
-                                .tag(entry.id)
+                    if !liveSession.readOnly && !liveSession.hostManaged {
+                        Picker("Modelo", selection: $selectedModel) {
+                            Label(store.language.tr("Por defecto", "Default"), systemImage: "cpu").tag("")
+                            ForEach(AvailableModels.catalog, id: \.id) { entry in
+                                Label(entry.label, systemImage: AvailableModels.icon(for: entry.id))
+                                    .tag(entry.id)
+                            }
                         }
+                        Divider()
                     }
-                    Divider()
                     let isAnchor = liveSession.id == store.anchorSession?.id
                     Button {
                         store.setAnchorSession(liveSession.id)
@@ -245,6 +254,7 @@ struct TranscriptView: View {
                             systemImage: liveSession.pinned ? "pin.slash" : "pin.fill"
                         )
                     }
+                    .disabled(!liveSession.canAnnotate)
                     Divider()
                     Button {
                         showQuickPromptEditor = true
@@ -264,7 +274,7 @@ struct TranscriptView: View {
             }
         }
         .onChange(of: selectedModel) { _, newModel in
-            guard !newModel.isEmpty, displayedEpoch == store.profileEpoch, let client = store.activeClient else { return }
+            guard !liveSession.readOnly, !newModel.isEmpty, displayedEpoch == store.profileEpoch, let client = store.activeClient else { return }
             let epoch = store.profileEpoch
             Task {
                 do {
@@ -275,6 +285,11 @@ struct TranscriptView: View {
                     if store.profileEpoch == epoch { store.errorBanner = error.localizedDescription }
                 }
             }
+        }
+        .onChange(of: store.returnedDraft) { _, text in
+            guard let text else { return }
+            store.returnedDraft = nil
+            draft = draft.isEmpty ? text : "\(text)\n\(draft)"
         }
         .task(id: session.id) {
             displayedEpoch = store.profileEpoch

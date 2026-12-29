@@ -1,6 +1,13 @@
 import AipaCore
 import Foundation
+import LocalAuthentication
 import Observation
+
+public struct UnattendedSend: Sendable {
+    public let sessionId: String
+    public let text: String
+    let epoch: UUID
+}
 
 private enum ProfileSeparationError: LocalizedError {
     case invalidURL
@@ -36,6 +43,9 @@ public final class AppStore {
     public var autoWeatherSummary: String?
     public var ttsEnabled: Bool = false
     public var reviewVoiceBeforeSend: Bool = false
+    public var pendingUnattendedSend: UnattendedSend?
+    /// Text of a message that was not sent, handed back to the visible composer.
+    public var returnedDraft: String?
     public var homeShortcutModuleId: String = "media-remote"
     public var quickPrompts: [QuickPromptChip] = QuickPromptChip.defaults
 
@@ -467,8 +477,8 @@ public final class AppStore {
         let epoch = profileEpoch
         isBusy = true
         defer { if profileEpoch == epoch { isBusy = false } }
+        var targetId = sessionId
         do {
-            var targetId = sessionId
             if sessionId == anchorSession?.id {
                 do {
                     let routed = try await client.routeMessage(
@@ -492,8 +502,42 @@ public final class AppStore {
             await loadTranscript(sessionId: targetId)
             guard profileEpoch == epoch else { return }
             await refreshSessionsOnly()
+        } catch AipaError.httpError(statusCode: 409, _) {
+            if profileEpoch == epoch {
+                pendingUnattendedSend = UnattendedSend(sessionId: targetId, text: text, epoch: epoch)
+            }
         } catch {
             if profileEpoch == epoch { errorBanner = error.localizedDescription }
+        }
+    }
+
+    /// Resend to a chat that runs tools without asking, after device owner authentication.
+    public func confirmUnattendedSend(_ pending: UnattendedSend) async {
+        guard let client = activeClient, profileEpoch == pending.epoch else { return }
+        do {
+            try await LAContext().evaluatePolicy(
+                .deviceOwnerAuthentication,
+                localizedReason: language.tr("Enviar a un chat sin aprobaciones", "Send to a chat without approvals")
+            )
+        } catch {
+            returnedDraft = pending.text
+            return
+        }
+        guard profileEpoch == pending.epoch else { return }
+        isBusy = true
+        defer { if profileEpoch == pending.epoch { isBusy = false } }
+        do {
+            try await client.sendMessage(sessionId: pending.sessionId, message: pending.text, confirmUnattended: true)
+            guard profileEpoch == pending.epoch else { return }
+            hapticTrigger += 1
+            await loadTranscript(sessionId: pending.sessionId)
+            guard profileEpoch == pending.epoch else { return }
+            await refreshSessionsOnly()
+        } catch {
+            if profileEpoch == pending.epoch {
+                returnedDraft = pending.text
+                errorBanner = error.localizedDescription
+            }
         }
     }
 

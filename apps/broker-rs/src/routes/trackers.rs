@@ -15,8 +15,7 @@ use crate::providers::tracker::{
     DEFAULT_DISPATCH_INSTRUCTION, TrackerItem, validate_tracker_item_id,
 };
 use crate::routes::agents::{
-    emit_state_event, extract_device_id, record_audit, require_visible_session,
-    resolve_agent_workspace,
+    emit_state_event, extract_device_id, record_audit, resolve_agent_workspace,
 };
 use crate::security::SecurityError;
 
@@ -128,7 +127,7 @@ async fn dispatch_item_handler(
         .map(ToString::to_string);
 
     let target_session = if let Some(sid) = session_id.as_deref() {
-        match require_visible_session(&state, sid).await {
+        match super::agents::require_writable_session(&state, sid).await {
             Ok(session) => Some(session),
             Err(response) => {
                 record_audit(&state, &device_id, "tracker_dispatch", "denied");

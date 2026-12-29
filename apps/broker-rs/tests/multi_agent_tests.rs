@@ -60,6 +60,7 @@ fn session(id: &str, provider: &str, workspace: &Path) -> AgentSession {
         preview: None,
         pinned: false,
         archived: false,
+        read_only: false,
     }
 }
 
@@ -467,6 +468,65 @@ async fn enterprise_artifacts_require_a_visible_antigravity_session() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn read_only_sessions_reject_mutations_before_provider_or_local_writes() {
+    let workspace = TempDir::new().unwrap();
+    let agent = FakeAgent::new("copilot", true, &[]);
+    let mut read_only_session = session("readonly", "copilot", workspace.path());
+    read_only_session.read_only = true;
+    agent.sessions.lock().unwrap().push(read_only_session);
+    let config = BrokerConfig {
+        allowed_workspaces: vec![workspace.path().to_path_buf()],
+        token_hash: hash_token(TOKEN),
+        state_dir: Some(workspace.path().join("state")),
+        audit_log_path: workspace.path().join("audit.jsonl"),
+        ..BrokerConfig::default()
+    };
+    let state = Arc::new(AppState::with_provider(config, agent.clone()));
+    for (method, suffix, body) in [
+        ("POST", "messages", json!({"message": "no"})),
+        ("POST", "stop", json!({})),
+        ("POST", "model", json!({"model": "example"})),
+        ("PATCH", "annotations", json!({"pinned": true})),
+        ("POST", "fork", json!({})),
+        (
+            "POST",
+            "interactions/respond",
+            json!({"interaction_id": "i", "approved": false}),
+        ),
+    ] {
+        let response = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(format!("/v1/agents/sessions/readonly/{suffix}"))
+                    .header("X-Aipa-Token", TOKEN)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{suffix}");
+    }
+    let response = build_router(state.clone())
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/agents/sessions/readonly/attachments")
+                .header("X-Aipa-Token", TOKEN)
+                .header("content-type", "multipart/form-data; boundary=aipa-test")
+                .body(Body::from("--aipa-test--\r\n"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(agent.messages.lock().unwrap().is_empty());
+    assert!(!state.config.models_file_path().exists());
+    assert!(!state.config.annotations_file_path().exists());
 }
 
 #[test]

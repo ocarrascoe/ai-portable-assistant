@@ -30,6 +30,8 @@ use crate::approval_auth::ApprovalAuthority;
 use crate::config::{BrokerConfig, SecurityProfile};
 use crate::extensions::{ExtensionModule, default_extensions, permitted_extensions};
 use crate::notification_history::NotificationCenterStore;
+#[cfg(unix)]
+use crate::providers::agent::agent_host::AgentHostProvider;
 use crate::providers::agent::antigravity::AntigravityProvider;
 use crate::providers::agent::cli_agent::CliAgentProvider;
 use crate::providers::agent::copilot::GitHubCopilotProvider;
@@ -68,6 +70,11 @@ impl fmt::Debug for AppState {
 impl AppState {
     #[must_use]
     pub fn new(config: BrokerConfig) -> Self {
+        #[cfg(not(unix))]
+        assert!(
+            !config.copilot_agent_host,
+            "Copilot Agent Host is supported only on Unix"
+        );
         let providers: Vec<Arc<dyn AgentProvider>> = config
             .enabled_agent_ids()
             .into_iter()
@@ -78,6 +85,10 @@ impl AppState {
                     "claude" => Arc::new(CliAgentProvider::claude_from_config(&scoped)),
                     "codex" => Arc::new(CliAgentProvider::codex_from_config(&scoped)),
                     "custom" => Arc::new(CliAgentProvider::custom_from_config(&scoped)),
+                    #[cfg(unix)]
+                    "copilot" if scoped.copilot_agent_host => {
+                        Arc::new(AgentHostProvider::from_config(&scoped))
+                    }
                     _ => Arc::new(GitHubCopilotProvider::from_config(&scoped)),
                 }
             })
