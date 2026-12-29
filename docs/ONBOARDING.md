@@ -251,3 +251,29 @@ Paste the generated `aipa://pair?...` URI into the **AIPA** onboarding screen on
 3. Select a visual theme (`Bosque`, `Oceano`, `Cosmos`, or `Pizarra`).
 4. Optionally select or skip a Principal chat.
 5. Choose whether custom extensions live in a public fork or a private detached repo (`scripts/aipa-detach-repo.sh`).
+
+---
+
+## 8. Build & Install the Native Swift App (iPhone / iPad)
+
+Apple Developer teams require a **globally unique Bundle Identifier**. If Xcode rejects `dev.aipa.assistant` as already taken, pass your own `--app-name` (which automatically derives a unique Bundle ID) or specify `--bundle-id` explicitly.
+
+1. Install XcodeGen once on your Mac: `brew install xcodegen`.
+2. Connect your iPhone (USB or same Wi-Fi with **Developer Mode** enabled).
+3. Run the deploy script with your Team ID and custom assistant name:
+
+```bash
+bash scripts/deploy_apple_native.sh \
+  --team-id YOUR_TEAM_ID \
+  --app-name "YourBotName"
+```
+
+Optional: pass `--bundle-id com.yourname.assistant` to set the exact identifier yourself. The Live Activity (`.liveactivity`) and Apple Watch (`.watchkitapp`) targets automatically derive their identifiers from `AIPA_BUNDLE_ID`.
+
+To build manually in Xcode instead:
+
+```bash
+cd apps/apple && xcodegen generate && open AIPA.xcodeproj
+```
+
+Then select the `AIPA` target, choose your **Team**, set a unique **Bundle Identifier**, select your iPhone, and press **Run (`Cmd+R`)**. On the first install with a free Apple account, trust the developer profile under **iPhone Settings → General → VPN & Device Management**.

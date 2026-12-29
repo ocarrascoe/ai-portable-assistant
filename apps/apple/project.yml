@@ -11,6 +11,7 @@ packages:
 settings:
   base:
     AIPA_APP_NAME: AIPA
+    AIPA_BUNDLE_ID: dev.aipa.assistant
     SWIFT_STRICT_CONCURRENCY: complete
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
@@ -27,7 +28,7 @@ targets:
         embed: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.aipa.assistant
+        PRODUCT_BUNDLE_IDENTIFIER: "$(AIPA_BUNDLE_ID)"
         PRODUCT_NAME: AIPA
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -77,7 +78,7 @@ targets:
       - package: AipaCore
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.aipa.assistant.liveactivity
+        PRODUCT_BUNDLE_IDENTIFIER: "$(AIPA_BUNDLE_ID).liveactivity"
         PRODUCT_NAME: AipaLiveActivity
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -105,7 +106,7 @@ targets:
         CFBundleShortVersionString: "1.0.0"
         CFBundleVersion: "1"
         WKApplication: true
-        WKCompanionAppBundleIdentifier: dev.aipa.assistant
+        WKCompanionAppBundleIdentifier: "$(AIPA_BUNDLE_ID)"
         CFBundleURLTypes:
           - CFBundleURLSchemes:
               - aipawatch
@@ -115,7 +116,7 @@ targets:
           NSAllowsLocalNetworking: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.aipa.assistant.watchkitapp
+        PRODUCT_BUNDLE_IDENTIFIER: "$(AIPA_BUNDLE_ID).watchkitapp"
         PRODUCT_NAME: AipaWatch
         SWIFT_VERSION: "5.0"
         SKIP_INSTALL: NO

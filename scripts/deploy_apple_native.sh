@@ -12,6 +12,7 @@ DERIVED_DATA="${DERIVED_DATA:-$HOME/Library/Developer/Xcode/DerivedData/AIPA-Nat
 TEAM_ID="${AIPA_TEAM_ID:-}"
 CONFIGURATION="${AIPA_CONFIGURATION:-Release}"
 APP_NAME="${AIPA_APP_NAME:-AIPA}"
+BUNDLE_ID="${AIPA_BUNDLE_ID:-}"
 DEVICES="iphone"
 SKIP_TESTS=0
 INSTALL_DEVICE=1
@@ -21,12 +22,27 @@ while [[ $# -gt 0 ]]; do
     --team-id) TEAM_ID="$2"; shift 2 ;;
     --configuration) CONFIGURATION="$2"; shift 2 ;;
     --app-name) APP_NAME="$2"; shift 2 ;;
+    --bundle-id) BUNDLE_ID="$2"; shift 2 ;;
     --devices) DEVICES="$2"; shift 2 ;;
     --skip-tests) SKIP_TESTS=1; shift ;;
     --build-only) INSTALL_DEVICE=0; shift ;;
     *) echo "Unknown flag: $1" >&2; exit 2 ;;
   esac
 done
+
+# Derive a globally unique reverse-DNS Bundle ID when the user picks a custom app name
+# so free/personal Apple Developer teams do not collide on dev.aipa.assistant.
+if [[ -z "$BUNDLE_ID" ]]; then
+  APP_SLUG="$(printf '%s' "$APP_NAME" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
+  if [[ -z "$APP_SLUG" || "$APP_SLUG" == "aipa" ]]; then
+    BUNDLE_ID="dev.aipa.assistant"
+  elif [[ -n "$TEAM_ID" ]]; then
+    TEAM_SLUG="$(printf '%s' "$TEAM_ID" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+//g')"
+    BUNDLE_ID="dev.aipa.${APP_SLUG}-${TEAM_SLUG}"
+  else
+    BUNDLE_ID="dev.aipa.${APP_SLUG}"
+  fi
+fi
 
 if [[ "$SKIP_TESTS" -eq 0 ]]; then
   echo "[1/4] Running AipaCore and WatchSyncOrdering Swift tests..."
@@ -52,6 +68,7 @@ BUILD_ARGS=(
   -configuration "$CONFIGURATION"
   -derivedDataPath "$DERIVED_DATA"
   "AIPA_APP_NAME=$APP_NAME"
+  "AIPA_BUNDLE_ID=$BUNDLE_ID"
 )
 
 if [[ -n "$TEAM_ID" ]]; then
@@ -79,7 +96,7 @@ else
   fi
 fi
 
-echo "[3/4] Building AIPA ($CONFIGURATION, name=$APP_NAME)..."
+echo "[3/4] Building AIPA ($CONFIGURATION, name=$APP_NAME, bundle=$BUNDLE_ID)..."
 xcodebuild "${BUILD_ARGS[@]}" build
 
 APP_BUNDLE="$DERIVED_DATA/Build/Products/${CONFIGURATION}-iphoneos/AIPA.app"
