@@ -190,16 +190,17 @@ public struct AipaBrokerClient: Sendable {
     }
 
     @discardableResult
-    public func sendMessage(sessionId: String, message: String, model: String? = nil) async throws -> SendMessageResponse {
+    public func sendMessage(sessionId: String, message: String, model: String? = nil, confirmUnattended: Bool = false) async throws -> SendMessageResponse {
         struct Payload: Encodable {
             let message: String
             let model: String?
+            let confirm_unattended: Bool?
         }
         let enc = encodePathSegment(sessionId)
         return try await requestJSON(
             path: "/v1/agents/sessions/\(enc)/messages",
             method: "POST",
-            body: Payload(message: message, model: model)
+            body: Payload(message: message, model: model, confirm_unattended: confirmUnattended ? true : nil)
         )
     }
 

@@ -94,8 +94,8 @@ struct WatchVoiceHomeView: View {
                         .padding(.vertical, 2)
                     }
                     .buttonStyle(.plain)
-                    .disabled(isSendingVoice)
-                    .watchPrimaryHandGesture(enabled: !isSendingVoice)
+                    .disabled(isSendingVoice || activeSession?.isReadOnly == true)
+                    .watchPrimaryHandGesture(enabled: !isSendingVoice && activeSession?.isReadOnly != true)
                     .accessibilityLabel(micLabel)
 
                     if !statusBanner.isEmpty {
@@ -105,7 +105,7 @@ struct WatchVoiceHomeView: View {
                             .multilineTextAlignment(.center)
                             .lineLimit(2)
                     } else if let s = activeSession {
-                        Text("\(s.provider) · \(s.status)")
+                        Text(s.isReadOnly ? "Solo lectura" : "\(s.provider) · \(s.status)")
                             .font(.caption2)
                             .foregroundStyle(theme.textSecondary)
                             .multilineTextAlignment(.center)
@@ -199,7 +199,7 @@ struct WatchVoiceHomeView: View {
     }
 
     private var canSend: Bool {
-        config.hasCredentials && !config.safeReadOnlyMode && !isSendingVoice
+        config.hasCredentials && !config.safeReadOnlyMode && !isSendingVoice && activeSession?.isReadOnly != true
     }
 
     private var currentOrbState: WatchOrbState {

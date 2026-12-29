@@ -53,6 +53,26 @@ struct RootView: View {
         .sheet(isPresented: $showApprovalsSheet) {
             ApprovalsView(store: store)
         }
+        .alert(
+            store.language.tr("Este chat no pide aprobaciones", "This chat does not ask for approval"),
+            isPresented: Binding(
+                get: { store.pendingUnattendedSend != nil },
+                set: { if !$0 { store.pendingUnattendedSend = nil } }
+            ),
+            presenting: store.pendingUnattendedSend
+        ) { pending in
+            Button(store.language.tr("Enviar con Face ID", "Send with Face ID")) {
+                Task { await store.confirmUnattendedSend(pending) }
+            }
+            Button(store.language.tr("Cancelar", "Cancel"), role: .cancel) {
+                store.returnedDraft = pending.text
+            }
+        } message: { _ in
+            Text(store.language.tr(
+                "El agente puede ejecutar herramientas en tu Mac sin preguntar.",
+                "The agent can run tools on your Mac without asking."
+            ))
+        }
     }
 
     @ViewBuilder

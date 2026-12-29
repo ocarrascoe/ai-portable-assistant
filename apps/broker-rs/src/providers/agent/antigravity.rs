@@ -362,6 +362,7 @@ impl AntigravityProvider {
             preview: None,
             pinned: false,
             archived: false,
+            read_only: false,
         };
 
         Ok(SendMessageResponse {
@@ -502,6 +503,7 @@ impl AgentProvider for AntigravityProvider {
                     preview: None,
                     pinned: false,
                     archived: false,
+                    read_only: false,
                 });
             }
         }
@@ -611,6 +613,7 @@ impl AgentProvider for AntigravityProvider {
                 .map(|s| s.chars().take(160).collect()),
             pinned: false,
             archived: false,
+            read_only: false,
         })
     }
 
@@ -751,6 +754,7 @@ impl AgentProvider for AntigravityProvider {
             preview: None,
             pinned: false,
             archived: false,
+            read_only: false,
         })
     }
 
@@ -815,6 +819,7 @@ impl AgentProvider for AntigravityProvider {
                 preview: None,
                 pinned: false,
                 archived: false,
+                read_only: false,
             },
             reply: None,
         })

@@ -85,6 +85,7 @@ struct WatchContentView: View {
                 trackerProvider: trackerProvider,
                 items: trackerItems,
                 activeSessionId: activeTargetSession?.id,
+                activeSessionReadOnly: activeTargetSession?.isReadOnly == true,
                 isLoading: isLoading,
                 onRefresh: { Task { await refreshAll() } },
                 onDispatched: { msg in
@@ -203,6 +204,10 @@ struct WatchContentView: View {
     }
 
     private func sendDictatedText(_ text: String) async {
+        guard activeTargetSession?.isReadOnly != true else {
+            statusBanner = "Esta sesion es de solo lectura"
+            return
+        }
         let epoch = sessionManager.connectionEpoch
         let config = sessionManager.config
         guard let sessionId = activeTargetSession?.id ?? fallbackSessionId else {
@@ -226,6 +231,10 @@ struct WatchContentView: View {
     }
 
     private func handleWatchAudioTap() async {
+        guard activeTargetSession?.isReadOnly != true else {
+            statusBanner = "Esta sesion es de solo lectura"
+            return
+        }
         let epoch = sessionManager.connectionEpoch
         let config = sessionManager.config
         guard sessionManager.config.hasCredentials else {

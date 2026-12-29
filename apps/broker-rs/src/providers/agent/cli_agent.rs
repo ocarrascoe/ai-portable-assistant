@@ -221,6 +221,7 @@ impl AgentProvider for CliAgentProvider {
                 .map(|s| s.chars().take(160).collect()),
             pinned: false,
             archived: false,
+            read_only: false,
         };
 
         {

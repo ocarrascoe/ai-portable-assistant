@@ -1,3 +1,7 @@
+#[cfg(unix)]
+pub mod agent_host;
+#[cfg(unix)]
+mod agent_host_transport;
 pub mod antigravity;
 pub mod antigravity_discovery;
 pub mod cli_agent;
@@ -92,6 +96,8 @@ pub struct AgentSession {
     pub pinned: bool,
     #[serde(default)]
     pub archived: bool,
+    #[serde(default)]
+    pub read_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -180,6 +186,8 @@ pub enum AgentError {
     InteractionNotFound(String),
     #[error("invalid agent request: {0}")]
     BadRequest(String),
+    #[error("confirmation required: {0}")]
+    ConfirmationRequired(String),
     #[error("agent provider failure: {0}")]
     ProviderFailure(String),
 }
@@ -192,6 +200,7 @@ impl IntoResponse for AgentError {
                 (StatusCode::NOT_FOUND, "not_found")
             }
             Self::BadRequest(_) => (StatusCode::BAD_REQUEST, "bad_request"),
+            Self::ConfirmationRequired(_) => (StatusCode::CONFLICT, "confirmation_required"),
             Self::ProviderFailure(_) => (StatusCode::BAD_GATEWAY, "provider_error"),
         };
 
@@ -292,6 +301,18 @@ pub trait AgentProvider: Send + Sync {
         _model: Option<String>,
     ) -> Result<SendMessageResponse, AgentError> {
         self.send_message(session_id, content).await
+    }
+
+    /// Send after the user explicitly confirmed on a device that the session may
+    /// run tools without approval. Only providers that gate on this override it.
+    async fn send_confirmed_message(
+        &self,
+        session_id: &str,
+        content: String,
+        model: Option<String>,
+    ) -> Result<SendMessageResponse, AgentError> {
+        self.send_message_with_model(session_id, content, model)
+            .await
     }
 
     async fn stop_session(&self, session_id: &str) -> Result<AgentSession, AgentError>;

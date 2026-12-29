@@ -268,6 +268,7 @@ public struct AgentSession: Codable, Sendable, Equatable, Hashable, Identifiable
     public let preview: String?
     public let pinned: Bool
     public let archived: Bool
+    public let readOnly: Bool
 
     enum CodingKeys: String, CodingKey {
         case id, title, workspace, status, provider, model, preview, pinned, archived
@@ -276,9 +277,13 @@ public struct AgentSession: Codable, Sendable, Equatable, Hashable, Identifiable
         case isSubagent = "is_subagent"
         case parentSessionId = "parent_session_id"
         case stepCount = "step_count"
+        case readOnly = "read_only"
     }
 
     public var isRunning: Bool { status.lowercased() == "running" }
+    /// VS Code Agent Host chats: the model, pin and archive state are managed there.
+    public var hostManaged: Bool { id.hasPrefix("ahp.") }
+    public var canAnnotate: Bool { !readOnly && !hostManaged }
     public var isWaiting: Bool { status.lowercased() == "waiting" || !pendingInteractions.isEmpty }
     public var isError: Bool { status.lowercased() == "error" }
     public var workspaceName: String {
@@ -301,6 +306,7 @@ public struct AgentSession: Codable, Sendable, Equatable, Hashable, Identifiable
         preview = try c.decodeIfPresent(String.self, forKey: .preview)
         pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
         archived = try c.decodeIfPresent(Bool.self, forKey: .archived) ?? false
+        readOnly = try c.decodeIfPresent(Bool.self, forKey: .readOnly) ?? false
     }
 }
 

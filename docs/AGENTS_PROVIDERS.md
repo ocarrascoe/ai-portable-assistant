@@ -22,6 +22,30 @@ AIPA decouples the broker and mobile app from any single AI backend through two 
 | `codex` | Planned (`AIPA-02`) | Local OpenAI Codex CLI adapter (no cloud key export to mobile) | Must enforce `allowed_workspaces` + `WAITING` approval gate |
 | Custom / Other | Extension | Implement `AgentProvider` and register in `KNOWN_AGENTS` | Must enforce all `enterprise_safe` invariants below |
 
+### Experimental Copilot Agent Host integration
+
+On Unix, `copilot_agent_host = true` in the broker's TOML opts into an experimental Agent Host
+integration instead of the Copilot bridge. It lists Copilot CLI chats whose reported workspace roots
+are all permitted, and reads user messages, Markdown responses (including the running turn) and
+queued messages. By default it is read-only.
+
+`copilot_agent_host_send = true` additionally allows sending messages to those chats and stopping
+their running turn. A message sent while a turn is running is queued. A send is reported as done only
+after the host echoes the action back. Before sending, the broker checks the chat's approval
+configuration: unless it positively reports the default approval mode (no auto-approve, assisted,
+autopilot, sandbox auto-approval or allow-listed permissions), the send is refused with HTTP 409 until
+the request sets `confirm_unattended`. The iOS app asks for confirmation and device owner
+authentication (Face ID or passcode) first; the Watch app cannot send to such chats.
+
+Approvals, new chats, model changes, pinning and archiving stay in VS Code. Session lists can include
+historical sessions and transcript snapshots may not contain the complete history. Both features are
+off by default and have not been validated as an enterprise deployment.
+
+The local Agent Host token grants broader access than this integration uses. It stays on the Mac; the
+workspace filter is not process isolation, and a conversation can contain material from earlier
+workspaces or attachments. Use only with appropriate company approval and explicitly approved data.
+Existing Copilot settings, including history synchronization, still apply.
+
 ## 2. Onboarding & Zero-to-Custom Bootstrap Flow
 
 The onboarding goal is minimal user friction followed by agent-driven self-customization:

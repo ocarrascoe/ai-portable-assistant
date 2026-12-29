@@ -69,6 +69,10 @@ pub struct BrokerConfig {
     pub pairing_code_expires_at: Option<String>,
     pub copilot_bridge_url: String,
     pub copilot_bridge_secret: String,
+    /// Opt in to reading local VS Code Agent Host sessions.
+    pub copilot_agent_host: bool,
+    /// Separate opt-in to send messages to, and stop turns of, those sessions.
+    pub copilot_agent_host_send: bool,
     pub antigravity_daemon_dir: Option<PathBuf>,
     pub antigravity_ls_addr: Option<String>,
     pub antigravity_csrf_token: Option<String>,
@@ -119,6 +123,8 @@ impl Default for BrokerConfig {
             pairing_code_expires_at: None,
             copilot_bridge_url: "http://127.0.0.1:8766".to_string(),
             copilot_bridge_secret: String::new(),
+            copilot_agent_host: false,
+            copilot_agent_host_send: false,
             antigravity_daemon_dir: None,
             antigravity_ls_addr: None,
             antigravity_csrf_token: None,

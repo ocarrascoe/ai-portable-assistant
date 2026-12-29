@@ -288,6 +288,7 @@ pub fn read_antigravity_db_sessions(
             preview,
             pinned: false,
             archived: false,
+            read_only: false,
         });
     }
 

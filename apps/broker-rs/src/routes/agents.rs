@@ -93,6 +93,8 @@ struct SendMessagePayload {
     message: String,
     #[serde(default)]
     model: Option<String>,
+    #[serde(default)]
+    confirm_unattended: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -371,6 +373,17 @@ pub(crate) async fn require_visible_session(
     Ok(session)
 }
 
+pub(crate) async fn require_writable_session(
+    state: &AppState,
+    id: &str,
+) -> Result<AgentSession, Response> {
+    let session = require_visible_session(state, id).await?;
+    if session.read_only {
+        return Err(AgentError::BadRequest("session is read-only".to_string()).into_response());
+    }
+    Ok(session)
+}
+
 async fn create_session_handler(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -452,18 +465,31 @@ async fn send_message_handler(
     Json(payload): Json<SendMessagePayload>,
 ) -> Response {
     let device_id = extract_device_id(&headers);
-    let session = match require_visible_session(&state, &id).await {
+    let session = match require_writable_session(&state, &id).await {
         Ok(session) => session,
         Err(response) => {
             record_audit(&state, &device_id, "session_message", "denied");
             return response;
         }
     };
-    match state
-        .agent_provider
-        .send_message_with_model(&session.id, payload.message, payload.model)
-        .await
-    {
+    let sent = if payload.confirm_unattended {
+        record_audit(
+            &state,
+            &device_id,
+            "session_message",
+            "confirmed_unattended",
+        );
+        state
+            .agent_provider
+            .send_confirmed_message(&session.id, payload.message, payload.model)
+            .await
+    } else {
+        state
+            .agent_provider
+            .send_message_with_model(&session.id, payload.message, payload.model)
+            .await
+    };
+    match sent {
         Ok(mut res) => {
             state
                 .approval_authority
@@ -498,7 +524,7 @@ async fn stop_session_handler(
     Path(id): Path<String>,
 ) -> Response {
     let device_id = extract_device_id(&headers);
-    let session = match require_visible_session(&state, &id).await {
+    let session = match require_writable_session(&state, &id).await {
         Ok(session) => session,
         Err(response) => {
             record_audit(&state, &device_id, "session_stop", "denied");
@@ -525,7 +551,7 @@ async fn respond_interaction_handler(
     let action = format!("interaction_respond:{id}:{}", payload.interaction_id);
     let approved = payload.approved;
 
-    let session = match require_visible_session(&state, &id).await {
+    let session = match require_writable_session(&state, &id).await {
         Ok(session) => session,
         Err(response) => {
             record_audit(&state, &device_id, &action, "denied");
@@ -593,7 +619,7 @@ async fn set_model_handler(
     Json(payload): Json<SetModelPayload>,
 ) -> Response {
     let device_id = extract_device_id(&headers);
-    let safe_id = match require_visible_session(&state, &id).await {
+    let safe_id = match require_writable_session(&state, &id).await {
         Ok(session) => session.id,
         Err(response) => {
             record_audit(&state, &device_id, "session_set_model", "denied");
@@ -623,7 +649,7 @@ async fn patch_session_annotations_handler(
     Json(payload): Json<AnnotationsPatchPayload>,
 ) -> Response {
     let device_id = extract_device_id(&headers);
-    let safe_id = match require_visible_session(&state, &id).await {
+    let safe_id = match require_writable_session(&state, &id).await {
         Ok(session) => session.id,
         Err(response) => {
             record_audit(&state, &device_id, "session_patch_annotations", "denied");
@@ -676,7 +702,7 @@ async fn fork_session_handler(
     body: axum::body::Bytes,
 ) -> Response {
     let device_id = extract_device_id(&headers);
-    let safe_id = match require_visible_session(&state, &id).await {
+    let safe_id = match require_writable_session(&state, &id).await {
         Ok(session) => session.id,
         Err(response) => {
             record_audit(&state, &device_id, "session_fork", "denied");
@@ -808,7 +834,7 @@ async fn upload_attachment_handler(
     mut multipart: Multipart,
 ) -> Response {
     let device_id = extract_device_id(&headers);
-    let session = match require_visible_session(&state, &id).await {
+    let session = match require_writable_session(&state, &id).await {
         Ok(session) => session,
         Err(response) => {
             record_audit(&state, &device_id, "session_attachment_upload", "denied");

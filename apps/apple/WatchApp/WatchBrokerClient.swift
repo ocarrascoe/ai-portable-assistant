@@ -108,6 +108,9 @@ final class WatchBrokerClient {
         req.httpBody = try JSONSerialization.data(withJSONObject: ["message": message])
         let (_, resp) = try await session.data(for: req)
         if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            if http.statusCode == 409 {
+                throw WatchBrokerError.serverError("Este chat no pide aprobaciones: envialo desde el iPhone")
+            }
             throw WatchBrokerError.serverError("Error al enviar (HTTP \(http.statusCode))")
         }
     }

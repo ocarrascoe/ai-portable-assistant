@@ -194,6 +194,11 @@ struct HomeGalaxyView: View {
                     TranscriptView(store: store, recorder: recorder, session: target)
                 }
             }
+            .onChange(of: store.returnedDraft) { _, text in
+                guard let text, !showTranscript else { return }
+                store.returnedDraft = nil
+                draftMessage = draftMessage.isEmpty ? text : "\(text) \(draftMessage)"
+            }
             .onChange(of: store.pendingVoiceTrigger) { _, triggered in
                 guard triggered else { return }
                 store.pendingVoiceTrigger = false
@@ -455,6 +460,7 @@ struct HomeGalaxyView: View {
                         .frame(width: 96, height: 96)
                 }
                 .accessibilityLabel(recorder.isRecording ? "Detener y enviar nota de voz" : "Grabar nota de voz")
+                .disabled(store.anchorSession?.readOnly == true && !recorder.isRecording)
             }
 
             VStack(spacing: 10) {
@@ -554,6 +560,11 @@ struct HomeGalaxyView: View {
 
     private var floatingComposer: some View {
         HStack(spacing: 8) {
+            if store.anchorSession?.readOnly == true {
+                Text(store.language.tr("Conversacion de solo lectura", "Read-only conversation"))
+                    .font(.caption)
+                    .foregroundStyle(palette.textSecondary)
+            } else {
             TextField(store.language.tr("Mensaje al ancla...", "Message anchor..."), text: $draftMessage, axis: .vertical)
                 .lineLimit(1...4)
                 .focused($isDraftFocused)
@@ -575,6 +586,7 @@ struct HomeGalaxyView: View {
             .frame(width: 44, height: 44)
             .disabled(draftMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.anchorSession == nil || store.isBusy)
             .accessibilityLabel(store.language.tr("Enviar mensaje rapido", "Send quick message"))
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
@@ -583,7 +595,7 @@ struct HomeGalaxyView: View {
     }
 
     private func sendQuickMessage() async {
-        guard let anchor = store.anchorSession else { return }
+        guard let anchor = store.anchorSession, !anchor.readOnly else { return }
         let text = draftMessage.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         draftMessage = ""
@@ -609,7 +621,7 @@ struct HomeGalaxyView: View {
     }
 
     private func transcribeSavedVoice(url: URL, sendImmediately: Bool) async {
-        guard let client = store.activeClient, let anchor = store.anchorSession else { return }
+        guard let client = store.activeClient, let anchor = store.anchorSession, !anchor.readOnly else { return }
         let epoch = store.profileEpoch
         recorder.setTranscribing(true, progress: "Preparando audio...")
         defer { recorder.setTranscribing(false) }

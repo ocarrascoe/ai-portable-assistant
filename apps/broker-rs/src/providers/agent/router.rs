@@ -226,6 +226,18 @@ impl AgentProvider for AgentRouter {
             .await
     }
 
+    async fn send_confirmed_message(
+        &self,
+        session_id: &str,
+        content: String,
+        model: Option<String>,
+    ) -> Result<SendMessageResponse, AgentError> {
+        self.owner(session_id)
+            .await?
+            .send_confirmed_message(session_id, content, model)
+            .await
+    }
+
     async fn stop_session(&self, session_id: &str) -> Result<AgentSession, AgentError> {
         self.owner(session_id).await?.stop_session(session_id).await
     }
