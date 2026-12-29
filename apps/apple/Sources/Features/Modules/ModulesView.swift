@@ -86,7 +86,7 @@ struct ModulesView: View {
     private func moduleRow(_ mod: NativeExtensionModule, client: AipaBrokerClient) -> some View {
         NavigationLink {
             mod.destination(client, palette)
-                .navigationTitle(mod.localizedTitle(store.language))
+                .navigationTitle(mod.title)
                 .navigationBarTitleDisplayMode(.inline)
         } label: {
             HStack(spacing: 12) {
@@ -95,10 +95,10 @@ struct ModulesView: View {
                     .foregroundStyle(mod.isPrivate ? palette.accentWarm : palette.accentPrimary)
                     .frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(mod.localizedTitle(store.language))
+                    Text(mod.title)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(palette.textPrimary)
-                    Text(mod.localizedSubtitle(store.language))
+                    Text(mod.subtitle)
                         .font(.caption)
                         .foregroundStyle(palette.textSecondary)
                 }
