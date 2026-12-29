@@ -5,6 +5,31 @@ struct SettingsView: View {
     @Bindable var store: AppStore
     @State private var notifStatus: NotificationStatusResponse?
     @State private var testPushMessage: String?
+    @State private var activeIconName: String? = {
+        #if os(iOS)
+        UIApplication.shared.alternateIconName
+        #else
+        nil
+        #endif
+    }()
+
+    private struct IconPreset: Identifiable {
+        let id: String
+        let previewAsset: String
+        let alternateIconName: String?
+        let titleEs: String
+        let titleEn: String
+    }
+
+    private static let iconPresets: [IconPreset] = [
+        .init(id: "navy-astrolabe", previewAsset: "IconPreview-navy-astrolabe", alternateIconName: nil, titleEs: "Astrolabio", titleEn: "Astrolabe"),
+        .init(id: "obsidian-ember", previewAsset: "IconPreview-obsidian-ember", alternateIconName: "AppIcon-ObsidianEmber", titleEs: "Obsidiana", titleEn: "Obsidian"),
+        .init(id: "gunmetal-cyan", previewAsset: "IconPreview-gunmetal-cyan", alternateIconName: "AppIcon-GunmetalCyan", titleEs: "Gunmetal", titleEn: "Gunmetal"),
+        .init(id: "espresso-gold", previewAsset: "IconPreview-espresso-gold", alternateIconName: "AppIcon-EspressoGold", titleEs: "Espresso", titleEn: "Espresso"),
+        .init(id: "cozy-forest", previewAsset: "IconPreview-cozy-forest", alternateIconName: "AppIcon-CozyForest", titleEs: "Bosque", titleEn: "Forest"),
+        .init(id: "twilight-lavender", previewAsset: "IconPreview-twilight-lavender", alternateIconName: "AppIcon-TwilightLavender", titleEs: "Lavanda", titleEn: "Lavender"),
+        .init(id: "sunset-clay", previewAsset: "IconPreview-sunset-clay", alternateIconName: "AppIcon-SunsetClay", titleEs: "Arcilla", titleEn: "Clay"),
+    ]
 
     private var palette: AipaPalette { store.palette }
 
@@ -152,6 +177,42 @@ struct SettingsView: View {
                         .padding(.vertical, 4)
                     }
                     .scrollIndicators(.hidden)
+
+                    #if os(iOS)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(store.language.tr("Icono de la app", "App icon"))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(palette.textSecondary)
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 10) {
+                                ForEach(Self.iconPresets) { preset in
+                                    let selected = activeIconName == preset.alternateIconName
+                                    Button {
+                                        selectAppIcon(preset)
+                                    } label: {
+                                        VStack(spacing: 4) {
+                                            Image(preset.previewAsset)
+                                                .resizable()
+                                                .scaledToFill()
+                                                .frame(width: 58, height: 58)
+                                                .clipShape(.rect(cornerRadius: 13))
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 13)
+                                                        .stroke(selected ? palette.accentPrimary : palette.border.opacity(0.5), lineWidth: selected ? 2.5 : 1)
+                                                )
+                                            Text(store.language.tr(preset.titleEs, preset.titleEn))
+                                                .font(.caption2.weight(selected ? .bold : .medium))
+                                                .foregroundStyle(selected ? palette.accentPrimary : palette.textSecondary)
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                        .scrollIndicators(.hidden)
+                    }
+                    #endif
                 }
 
                 Section(store.language.tr("Voz y sintesis", "Voice & speech")) {
@@ -219,6 +280,23 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private func selectAppIcon(_ preset: IconPreset) {
+        #if os(iOS)
+        guard UIApplication.shared.supportsAlternateIcons else { return }
+        guard activeIconName != preset.alternateIconName else { return }
+        UIApplication.shared.setAlternateIconName(preset.alternateIconName) { error in
+            Task { @MainActor in
+                if let error {
+                    store.errorBanner = error.localizedDescription
+                } else {
+                    activeIconName = preset.alternateIconName
+                    store.showNotice(store.language.tr("Icono actualizado", "App icon updated"))
+                }
+            }
+        }
+        #endif
     }
 
     private func runTestPush() async {

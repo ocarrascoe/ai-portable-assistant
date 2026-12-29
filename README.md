@@ -110,6 +110,7 @@ Both **personal** and **organizational (`enterprise_safe`)** setups are flexible
 - [docs/FAQ.md](docs/FAQ.md) — Common issues, power/keep-awake commands, signing renewal, and quick checks
 - [docs/COPILOT_BRIDGE.md](docs/COPILOT_BRIDGE.md) — VS Code Copilot Bridge guide
 - [docs/BUILD_YOUR_ASSISTANT.md](docs/BUILD_YOUR_ASSISTANT.md) — Modular extensions and public vs private forks
+- [docs/OPEN_SOURCE_IDEAS.md](docs/OPEN_SOURCE_IDEAS.md) — Curated open-source apps to integrate or adapt as modules
 - [docs/SECURITY.md](docs/SECURITY.md) — Best-effort security safeguards and threat model
 - [docs/IT_SECURITY_CHECKLIST.md](docs/IT_SECURITY_CHECKLIST.md) — Organizational review checklist
 
