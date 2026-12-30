@@ -85,7 +85,7 @@ extension AppStore {
         }
     }
 
-    public func markSessionRead(_ sessionId: String) {
+    public func markSessionRead(_ sessionId: String, forceBrokerSync: Bool = false) {
         let removedLocal = unreadSessions.markRead(sessionId)
         var hadUnreadNotif = false
         for idx in notificationHistory.indices where !notificationHistory[idx].read && notificationHistory[idx].conversationId == sessionId {
@@ -103,7 +103,7 @@ extension AppStore {
             completionBanner = nil
             completionSessionId = nil
         }
-        if removedLocal || hadUnreadNotif, let client = activeClient {
+        if removedLocal || hadUnreadNotif || forceBrokerSync, let client = activeClient {
             let epoch = profileEpoch
             Task {
                 try? await client.markNotificationsRead(conversationId: sessionId)

@@ -193,7 +193,7 @@ struct TranscriptView: View {
                     }
                 }
                 .onAppear {
-                    store.markSessionRead(session.id)
+                    store.markSessionRead(session.id, forceBrokerSync: true)
                     DispatchQueue.main.async {
                         proxy.scrollTo("transcript-bottom", anchor: .bottom)
                     }
@@ -299,6 +299,7 @@ struct TranscriptView: View {
         }
         .onDisappear {
             if displayedEpoch == store.profileEpoch, store.openTranscriptSessionId == session.id {
+                store.markSessionRead(session.id, forceBrokerSync: true)
                 store.openTranscriptSessionId = nil
             }
         }

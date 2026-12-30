@@ -342,7 +342,11 @@ public final class AppStore {
                     notificationHistory = notifResp.items
                 }
                 for entry in notifResp.items where !entry.read && !entry.conversationId.isEmpty && visibleIds.contains(entry.conversationId) {
-                    markSessionUnread(entry.conversationId)
+                    if entry.conversationId == openTranscriptSessionId {
+                        markSessionRead(entry.conversationId, forceBrokerSync: true)
+                    } else {
+                        markSessionUnread(entry.conversationId)
+                    }
                 }
                 if completionBanner == nil,
                    let latestUnread = notifResp.items.first(where: {
