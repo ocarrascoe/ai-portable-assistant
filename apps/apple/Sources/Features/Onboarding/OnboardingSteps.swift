@@ -11,9 +11,58 @@ struct OnboardingIdentityStep: View {
     @Binding var targetDevices: Set<String>
     let palette: AipaPalette
     let lang: AppLanguage
+    var onScanQR: (() -> Void)? = nil
+    var onPasteTransfer: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if onScanQR != nil || onPasteTransfer != nil {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(
+                        lang.tr("Ya configurado en otro dispositivo?", "Already set up on another device?"),
+                        systemImage: "qrcode.viewfinder"
+                    )
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.accentPrimary)
+                    Text(
+                        lang.tr(
+                            "Importa todos tus perfiles, tokens, tema e idioma al instante sin rellenar nada.",
+                            "Import all your profiles, tokens, theme, and language instantly without filling this form."
+                        )
+                    )
+                    .font(.caption)
+                    .foregroundStyle(palette.textSecondary)
+                    HStack(spacing: 8) {
+                        if let onScanQR {
+                            Button(action: onScanQR) {
+                                Label(lang.tr("Escanear QR", "Scan QR"), systemImage: "camera.viewfinder")
+                                    .font(.caption.weight(.bold))
+                                    .frame(maxWidth: .infinity, minHeight: 40)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(palette.accentPrimary)
+                            .foregroundStyle(.black)
+                        }
+                        if let onPasteTransfer {
+                            Button(action: onPasteTransfer) {
+                                Label(lang.tr("Pegar enlace", "Paste link"), systemImage: "doc.on.clipboard")
+                                    .font(.caption.weight(.semibold))
+                                    .frame(maxWidth: .infinity, minHeight: 40)
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(palette.accentPrimary)
+                        }
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(palette.accentPrimary.opacity(0.10), in: .rect(cornerRadius: 14))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(palette.accentPrimary.opacity(0.35), lineWidth: 1)
+                )
+            }
+
             Text(lang.tr("1. Identidad y entorno", "1. Identity & environment"))
                 .font(.title2.bold())
                 .foregroundStyle(palette.textPrimary)

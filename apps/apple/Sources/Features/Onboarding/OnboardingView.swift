@@ -43,7 +43,16 @@ struct OnboardingView: View {
                                 selectedAgents: $selectedAgents,
                                 targetDevices: $targetDevices,
                                 palette: palette,
-                                lang: store.language
+                                lang: store.language,
+                                onScanQR: { showQRScanner = true },
+                                onPasteTransfer: {
+                                    #if canImport(UIKit)
+                                    if let text = UIPasteboard.general.string {
+                                        pairingURI = text
+                                        applyPairingURI()
+                                    }
+                                    #endif
+                                }
                             )
                         case 1:
                             OnboardingConnectStep(
