@@ -18,6 +18,7 @@ struct OnboardingView: View {
     @State private var localError: String?
     @State private var isConnecting = false
     @State private var showMacCommands = false
+    @State private var showQRScanner = false
 
     @State private var detectedSessions: [AgentSession] = []
     @State private var anchorSessionId: String?
@@ -53,7 +54,8 @@ struct OnboardingView: View {
                                 showMacCommands: $showMacCommands,
                                 palette: palette,
                                 lang: store.language,
-                                onApplyURI: applyPairingURI
+                                onApplyURI: applyPairingURI,
+                                onScanQR: { showQRScanner = true }
                             )
                         default:
                             OnboardingFinishStep(
@@ -99,6 +101,12 @@ struct OnboardingView: View {
                     step = 1
                 } else if assistantName.isEmpty, let existing = store.activeProfile {
                     assistantName = existing.assistantName
+                }
+            }
+            .sheet(isPresented: $showQRScanner) {
+                QRCodeScannerSheet(lang: store.language, palette: palette) { code in
+                    pairingURI = code
+                    applyPairingURI()
                 }
             }
         }
@@ -154,6 +162,18 @@ struct OnboardingView: View {
     }
 
     private func applyPairingURI() {
+        let trimmed = pairingURI.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("aipa://transfer") {
+            Task {
+                do {
+                    try await store.importDeviceTransferURI(trimmed)
+                    dismiss()
+                } catch {
+                    localError = error.localizedDescription
+                }
+            }
+            return
+        }
         switch PairingURIParser.parse(pairingURI) {
         case .success(let parsed):
             brokerURL = parsed.url

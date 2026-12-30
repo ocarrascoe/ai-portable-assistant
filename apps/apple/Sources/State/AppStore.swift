@@ -261,6 +261,16 @@ public final class AppStore {
             showOnboarding = true
             return
         }
+        if raw.hasPrefix("aipa://transfer") {
+            Task {
+                do {
+                    try await importDeviceTransferURI(raw)
+                } catch {
+                    errorBanner = error.localizedDescription
+                }
+            }
+            return
+        }
         if raw.hasPrefix("aipa://home") {
             selectedTab = .home
             let action = URLComponents(url: url, resolvingAgainstBaseURL: false)?

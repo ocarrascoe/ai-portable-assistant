@@ -286,4 +286,70 @@ extension AppStore {
         }
         defaults.set(activeProfileId, forKey: Self.activeProfileKey)
     }
+
+    public func exportDeviceTransferURI() throws -> String {
+        let items: [DeviceTransferProfile] = profiles.compactMap { prof in
+            guard let tok = keychain.loadToken(for: prof.id), !tok.isEmpty else { return nil }
+            return DeviceTransferProfile(profile: prof, token: tok)
+        }
+        let bundle = DeviceTransferBundle(
+            profiles: items,
+            activeProfileId: activeProfileId,
+            themeId: themeId.rawValue,
+            themePreference: themePreference.rawValue,
+            language: language.rawValue,
+            ttsEnabled: ttsEnabled,
+            reviewVoiceBeforeSend: reviewVoiceBeforeSend,
+            homeShortcutModuleId: homeShortcutModuleId,
+            quickPrompts: quickPrompts
+        )
+        return try DeviceTransferCodec.encode(bundle)
+    }
+
+    public func importDeviceTransferURI(_ raw: String) async throws {
+        let bundle = try DeviceTransferCodec.decode(raw)
+        for entry in bundle.profiles {
+            try keychain.saveToken(entry.token, for: entry.profile.id)
+            if let idx = profiles.firstIndex(where: { $0.id == entry.profile.id }) {
+                profiles[idx] = entry.profile
+            } else {
+                profiles.append(entry.profile)
+            }
+        }
+
+        if let nextLang = AppLanguage(rawValue: bundle.language) {
+            language = nextLang
+            defaults.set(nextLang.rawValue, forKey: Self.languageKey)
+        }
+        if let nextTheme = AipaThemeId(rawValue: bundle.themeId) {
+            themeId = nextTheme
+            defaults.set(nextTheme.rawValue, forKey: Self.themeKey)
+        }
+        if let nextPref = AipaThemePreference(rawValue: bundle.themePreference) {
+            themePreference = nextPref
+            defaults.set(nextPref.rawValue, forKey: Self.themePreferenceKey)
+        }
+        ttsEnabled = bundle.ttsEnabled
+        defaults.set(bundle.ttsEnabled, forKey: Self.ttsKey)
+        reviewVoiceBeforeSend = bundle.reviewVoiceBeforeSend
+        defaults.set(bundle.reviewVoiceBeforeSend, forKey: Self.reviewVoiceKey)
+        homeShortcutModuleId = bundle.homeShortcutModuleId
+        defaults.set(bundle.homeShortcutModuleId, forKey: Self.homeShortcutKey)
+
+        let targetId = bundle.activeProfileId ?? bundle.profiles.first?.profile.id
+        if let targetId {
+            activeProfileId = targetId
+        }
+        persistProfiles()
+        if !bundle.quickPrompts.isEmpty {
+            saveQuickPrompts(bundle.quickPrompts)
+        }
+        clearSessionState()
+        showOnboarding = false
+        showNotice(language.tr(
+            "Configuracion importada (\(bundle.profiles.count) perfil(es))",
+            "Configuration imported (\(bundle.profiles.count) profile(s))"
+        ))
+        await refreshAll()
+    }
 }

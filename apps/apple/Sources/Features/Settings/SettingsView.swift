@@ -5,6 +5,8 @@ struct SettingsView: View {
     @Bindable var store: AppStore
     @State private var notifStatus: NotificationStatusResponse?
     @State private var testPushMessage: String?
+    @State private var showTransferExport = false
+    @State private var showTransferScanner = false
     @State private var activeIconName: String? = {
         #if os(iOS)
         UIApplication.shared.alternateIconName
@@ -81,6 +83,17 @@ struct SettingsView: View {
                         store.showOnboarding = true
                     } label: {
                         Label(store.language.tr("Anadir o reconfigurar perfil", "Add or reconfigure profile"), systemImage: "plus.circle.fill")
+                    }
+                    Button {
+                        showTransferExport = true
+                    } label: {
+                        Label(store.language.tr("Compartir con otro dispositivo (QR)", "Share with another device (QR)"), systemImage: "qrcode")
+                    }
+                    .disabled(store.profiles.isEmpty)
+                    Button {
+                        showTransferScanner = true
+                    } label: {
+                        Label(store.language.tr("Importar desde otro dispositivo (QR)", "Import from another device (QR)"), systemImage: "qrcode.viewfinder")
                     }
                 }
 
@@ -277,6 +290,27 @@ struct SettingsView: View {
             .task {
                 if let client = store.activeClient {
                     notifStatus = try? await client.notificationStatus()
+                }
+            }
+            .sheet(isPresented: $showTransferExport) {
+                DeviceTransferExportSheet(store: store)
+            }
+            .sheet(isPresented: $showTransferScanner) {
+                QRCodeScannerSheet(lang: store.language, palette: palette) { code in
+                    if code.hasPrefix("aipa://transfer") {
+                        Task {
+                            do {
+                                try await store.importDeviceTransferURI(code)
+                            } catch {
+                                store.errorBanner = error.localizedDescription
+                            }
+                        }
+                    } else if code.hasPrefix("aipa://pair") {
+                        store.pendingPairingURI = code
+                        store.showOnboarding = true
+                    } else {
+                        store.errorBanner = store.language.tr("Codigo QR no valido.", "Invalid QR code.")
+                    }
                 }
             }
         }

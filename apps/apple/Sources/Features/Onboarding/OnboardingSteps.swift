@@ -131,6 +131,7 @@ struct OnboardingConnectStep: View {
     let palette: AipaPalette
     let lang: AppLanguage
     let onApplyURI: () -> Void
+    var onScanQR: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -187,6 +188,19 @@ struct OnboardingConnectStep: View {
                 .tint(palette.accentPrimary)
                 .foregroundStyle(.black)
                 .frame(minHeight: 44)
+            }
+
+            if let onScanQR {
+                Button(action: onScanQR) {
+                    Label(
+                        lang.tr("Escanear QR desde otro dispositivo", "Scan QR from another device"),
+                        systemImage: "qrcode.viewfinder"
+                    )
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .tint(palette.accentPrimary)
             }
 
             if !pairingURI.isEmpty {
