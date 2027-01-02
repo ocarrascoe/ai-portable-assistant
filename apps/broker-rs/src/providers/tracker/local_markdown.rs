@@ -6,8 +6,8 @@ use async_trait::async_trait;
 
 use crate::config::{BrokerConfig, SecurityProfile};
 use crate::providers::tracker::{
-    TaskTrackerProvider, TrackerError, TrackerItem, format_dispatch_prompt,
-    validate_tracker_item_id,
+    CreateTrackerItemRequest, TaskTrackerProvider, TrackerError, TrackerItem,
+    format_dispatch_prompt, validate_tracker_item_id,
 };
 use crate::security::resolve_safe_workspace;
 
@@ -267,6 +267,132 @@ impl TaskTrackerProvider for LocalMarkdownProvider {
             .ok_or_else(|| TrackerError::ItemNotFound(valid_id.to_string()))?;
         Ok(format_dispatch_prompt(&item))
     }
+
+    async fn create_item(
+        &self,
+        req: CreateTrackerItemRequest,
+    ) -> Result<TrackerItem, TrackerError> {
+        let prefix = req.project_prefix.trim().to_ascii_uppercase();
+        if prefix.is_empty()
+            || prefix.len() > 10
+            || !prefix.chars().all(|c| c.is_ascii_alphanumeric())
+        {
+            return Err(TrackerError::InvalidItemId(prefix));
+        }
+        let summary = sanitize_cell(&req.summary);
+        if summary.is_empty() {
+            return Err(TrackerError::ProviderFailure(
+                "task summary cannot be empty".to_string(),
+            ));
+        }
+        let priority = sanitize_cell(req.priority.as_deref().unwrap_or("P1 - High"));
+        let phase = sanitize_cell(req.phase.as_deref().unwrap_or("General"));
+        let criteria = sanitize_cell(
+            req.criteria
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("Defined in attached task spec"),
+        );
+
+        let docs = self.read_all_markdown()?;
+        let mut target_doc: Option<(PathBuf, String, u32, usize)> = None;
+        for (path, content) in docs {
+            let items = parse_markdown_items(&content);
+            let mut max_num: Option<u32> = None;
+            let mut pad_width = 2usize;
+            for item in &items {
+                if let Some((p, n_str)) = item.id.split_once('-')
+                    && p.eq_ignore_ascii_case(&prefix)
+                    && let Ok(n) = n_str.parse::<u32>()
+                {
+                    pad_width = pad_width.max(n_str.len());
+                    max_num = Some(max_num.map_or(n, |cur| cur.max(n)));
+                }
+            }
+            if let Some(m) = max_num {
+                target_doc = Some((path, content, m, pad_width));
+                break;
+            }
+        }
+
+        let Some((path, content, max_num, pad_width)) = target_doc else {
+            return Err(TrackerError::ItemNotFound(format!(
+                "no ROADMAP.md found matching project prefix '{prefix}'"
+            )));
+        };
+
+        let next_num = max_num + 1;
+        let new_id = format!("{prefix}-{next_num:0width$}", width = pad_width);
+        let new_row = format!(
+            "| {new_id} | Todo | {priority} | Now | {phase} | {summary} | {criteria} |"
+        );
+
+        let updated = append_row_to_roadmap_table(&content, &new_row);
+        let tmp = path.with_extension("md.tmp");
+        fs::write(&tmp, &updated).map_err(|err| {
+            TrackerError::ProviderFailure(format!("failed to write temp roadmap file: {err}"))
+        })?;
+        fs::rename(&tmp, &path).map_err(|err| {
+            TrackerError::ProviderFailure(format!("failed to commit roadmap file: {err}"))
+        })?;
+
+        Ok(TrackerItem {
+            id: new_id.clone(),
+            key: new_id,
+            summary,
+            status: "Todo".to_string(),
+            priority,
+            description: Some(criteria),
+            url: None,
+            provider: "local_markdown".to_string(),
+            has_notes: false,
+            link_count: 0,
+            attachment_count: 0,
+        })
+    }
+}
+
+fn sanitize_cell(raw: &str) -> String {
+    raw.replace('|', "/")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn append_row_to_roadmap_table(content: &str, new_row: &str) -> String {
+    let had_trailing_newline = content.ends_with('\n');
+    let mut lines: Vec<String> = content.lines().map(ToString::to_string).collect();
+    let mut active_cols: Option<TableColumns> = None;
+    let mut last_table_row_idx: Option<usize> = None;
+
+    for (idx, line) in lines.iter().enumerate() {
+        let Some(cells) = split_table_row(line) else {
+            if active_cols.is_some() {
+                active_cols = None;
+            }
+            continue;
+        };
+        if is_separator_row(&cells) {
+            continue;
+        }
+        if active_cols.is_none() {
+            active_cols = detect_columns(&cells);
+            continue;
+        }
+        last_table_row_idx = Some(idx);
+    }
+
+    if let Some(insert_after) = last_table_row_idx {
+        lines.insert(insert_after + 1, new_row.to_string());
+    } else {
+        lines.push(new_row.to_string());
+    }
+
+    let mut out = lines.join("\n");
+    if had_trailing_newline || !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out
 }
 
 fn split_table_row(line: &str) -> Option<Vec<String>> {
@@ -360,6 +486,9 @@ fn build_item_from_cells(cols: TableColumns, cells: &[String]) -> Option<Tracker
         description,
         url: None,
         provider: "local_markdown".to_string(),
+        has_notes: false,
+        link_count: 0,
+        attachment_count: 0,
     })
 }
 

@@ -8,6 +8,7 @@ pub mod routes;
 pub mod security;
 pub mod session_extras;
 pub mod setup_wizard;
+pub mod task_specs;
 pub mod watcher;
 
 use std::fmt;

@@ -329,11 +329,16 @@ impl AntigravityProvider {
         });
 
         if let Some(ref tier) = resolved_model {
+            let normalized = tier.trim().to_ascii_lowercase();
+            let (base, eff_opt) = normalized
+                .split_once('@')
+                .map_or((normalized.as_str(), None), |(m, e)| (m, Some(e)));
             let placeholder = model_tier_to_placeholder(tier);
             let mut planner_cfg = json!({ "planModel": placeholder });
-            if tier == "orchestrator" {
+            if base == "orchestrator" || base.starts_with("orchestrator:") {
+                let exec_eff = eff_opt.unwrap_or("medium");
                 planner_cfg["planExecuteConfig"] =
-                    json!({ "executionModel": model_tier_to_placeholder("hydrogen") });
+                    json!({ "executionModel": model_tier_to_placeholder(&format!("helium@{exec_eff}")) });
             }
             payload["cascadeConfig"] = json!({ "plannerConfig": planner_cfg });
         }
@@ -363,6 +368,7 @@ impl AntigravityProvider {
             pinned: false,
             archived: false,
             read_only: false,
+            automation_name: None,
         };
 
         Ok(SendMessageResponse {
@@ -504,6 +510,7 @@ impl AgentProvider for AntigravityProvider {
                     pinned: false,
                     archived: false,
                     read_only: false,
+                    automation_name: None,
                 });
             }
         }
@@ -614,6 +621,7 @@ impl AgentProvider for AntigravityProvider {
             pinned: false,
             archived: false,
             read_only: false,
+            automation_name: None,
         })
     }
 
@@ -755,6 +763,7 @@ impl AgentProvider for AntigravityProvider {
             pinned: false,
             archived: false,
             read_only: false,
+            automation_name: None,
         })
     }
 
@@ -820,6 +829,7 @@ impl AgentProvider for AntigravityProvider {
                 pinned: false,
                 archived: false,
                 read_only: false,
+                automation_name: None,
             },
             reply: None,
         })
@@ -1727,14 +1737,52 @@ fn build_interaction_payload(
 }
 
 fn model_tier_to_placeholder(tier: &str) -> &'static str {
-    match tier.trim().to_ascii_lowercase().as_str() {
-        "helium" => "MODEL_PLACEHOLDER_M556",
-        "neon" | "pro" => "MODEL_PLACEHOLDER_M532",
-        "carbon" => "MODEL_PLACEHOLDER_M427",
-        "orchestrator" => "MODEL_PLACEHOLDER_M537",
+    let normalized = tier.trim().to_ascii_lowercase();
+    let (base, effort) = normalized
+        .split_once('@')
+        .map_or((normalized.as_str(), None), |(m, e)| (m, Some(e)));
+    match base {
+        "helium" => match effort {
+            Some("low") => "MODEL_PLACEHOLDER_M558",
+            Some("medium") => "MODEL_PLACEHOLDER_M557",
+            Some("xhigh") => "MODEL_PLACEHOLDER_M559",
+            _ => "MODEL_PLACEHOLDER_M556",
+        },
+        "neon" | "pro" => match effort {
+            Some("low") => "MODEL_PLACEHOLDER_M534",
+            Some("medium") => "MODEL_PLACEHOLDER_M533",
+            Some("xhigh") => "MODEL_PLACEHOLDER_M535",
+            _ => "MODEL_PLACEHOLDER_M532",
+        },
+        "carbon" => match effort {
+            Some("low") => "MODEL_PLACEHOLDER_M438",
+            Some("medium") => "MODEL_PLACEHOLDER_M437",
+            _ => "MODEL_PLACEHOLDER_M427",
+        },
+        "hydrogen" => match effort {
+            Some("low") => "MODEL_PLACEHOLDER_M527",
+            Some("medium") => "MODEL_PLACEHOLDER_M526",
+            Some("xhigh") => "MODEL_PLACEHOLDER_M528",
+            _ => "MODEL_PLACEHOLDER_M525",
+        },
+        "orchestrator" | "orchestrator:neon" => "MODEL_PLACEHOLDER_M537",
+        "orchestrator:carbon" => "MODEL_PLACEHOLDER_M667",
+        "orchestrator:opus" => match effort {
+            Some("low") => "MODEL_PLACEHOLDER_M400",
+            Some("high") | Some("xhigh") => "MODEL_PLACEHOLDER_M402",
+            _ => "MODEL_PLACEHOLDER_M401",
+        },
         "argon" => "MODEL_PLACEHOLDER_M418",
-        "sonnet" => "MODEL_PLACEHOLDER_M404",
-        "opus" => "MODEL_PLACEHOLDER_M401",
+        "sonnet" => match effort {
+            Some("low") => "MODEL_PLACEHOLDER_M403",
+            Some("high") | Some("xhigh") => "MODEL_PLACEHOLDER_M405",
+            _ => "MODEL_PLACEHOLDER_M404",
+        },
+        "opus" => match effort {
+            Some("low") => "MODEL_PLACEHOLDER_M400",
+            Some("high") | Some("xhigh") => "MODEL_PLACEHOLDER_M402",
+            _ => "MODEL_PLACEHOLDER_M401",
+        },
         "flash" => "MODEL_PLACEHOLDER_M318",
         "flash_lite" => "MODEL_PLACEHOLDER_M527",
         _ => "MODEL_PLACEHOLDER_M525",
@@ -1832,4 +1880,34 @@ fn build_ask_question_payload(
         })
         .collect();
     json!({ "responses": responses })
+}
+
+#[cfg(test)]
+mod model_placeholder_tests {
+    use super::model_tier_to_placeholder;
+
+    #[test]
+    fn maps_exact_model_effort_and_orchestrator_placeholders() {
+        assert_eq!(model_tier_to_placeholder("helium"), "MODEL_PLACEHOLDER_M556");
+        assert_eq!(model_tier_to_placeholder("helium@low"), "MODEL_PLACEHOLDER_M558");
+        assert_eq!(model_tier_to_placeholder("helium@medium"), "MODEL_PLACEHOLDER_M557");
+        assert_eq!(model_tier_to_placeholder("helium@high"), "MODEL_PLACEHOLDER_M556");
+        assert_eq!(model_tier_to_placeholder("helium@xhigh"), "MODEL_PLACEHOLDER_M559");
+
+        assert_eq!(model_tier_to_placeholder("neon@low"), "MODEL_PLACEHOLDER_M534");
+        assert_eq!(model_tier_to_placeholder("neon@medium"), "MODEL_PLACEHOLDER_M533");
+        assert_eq!(model_tier_to_placeholder("neon@high"), "MODEL_PLACEHOLDER_M532");
+        assert_eq!(model_tier_to_placeholder("neon@xhigh"), "MODEL_PLACEHOLDER_M535");
+
+        assert_eq!(model_tier_to_placeholder("carbon@low"), "MODEL_PLACEHOLDER_M438");
+        assert_eq!(model_tier_to_placeholder("carbon@medium"), "MODEL_PLACEHOLDER_M437");
+        assert_eq!(model_tier_to_placeholder("carbon@high"), "MODEL_PLACEHOLDER_M427");
+
+        assert_eq!(model_tier_to_placeholder("orchestrator"), "MODEL_PLACEHOLDER_M537");
+        assert_eq!(model_tier_to_placeholder("orchestrator:neon@low"), "MODEL_PLACEHOLDER_M537");
+        assert_eq!(model_tier_to_placeholder("orchestrator:carbon@high"), "MODEL_PLACEHOLDER_M667");
+        assert_eq!(model_tier_to_placeholder("orchestrator:opus@low"), "MODEL_PLACEHOLDER_M400");
+        assert_eq!(model_tier_to_placeholder("orchestrator:opus@medium"), "MODEL_PLACEHOLDER_M401");
+        assert_eq!(model_tier_to_placeholder("orchestrator:opus@high"), "MODEL_PLACEHOLDER_M402");
+    }
 }

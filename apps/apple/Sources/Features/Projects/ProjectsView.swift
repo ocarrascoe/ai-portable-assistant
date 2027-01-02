@@ -10,6 +10,7 @@ struct ProjectsView: View {
     @State private var kanbanMode = false
     @State private var didInitKanban = false
     @State private var selectedItem: TrackerItem?
+    @State private var showCreateTask = false
 
     private var palette: AipaPalette { store.palette }
 
@@ -69,6 +70,14 @@ struct ProjectsView: View {
             .background(palette.background)
             .navigationTitle(store.language.tr("Proyectos", "Projects"))
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showCreateTask = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel(store.language.tr("Nueva tarea", "New task"))
+                }
                 if sizeClass == .regular {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
@@ -90,6 +99,15 @@ struct ProjectsView: View {
             }
             .sheet(item: $selectedItem) { item in
                 TrackerDetailSheet(store: store, item: item)
+            }
+            .sheet(isPresented: $showCreateTask) {
+                CreateTaskSheet(
+                    store: store,
+                    availablePrefixes: projectGroups.map(\.name),
+                    defaultPrefix: selectedProject == "ALL" ? (projectGroups.first?.name ?? "APP") : selectedProject
+                ) { created in
+                    selectedItem = created
+                }
             }
             .onAppear {
                 if !didInitKanban {
@@ -415,6 +433,24 @@ struct ProjectsView: View {
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+
+            if item.hasNotes || item.linkCount > 0 || item.attachmentCount > 0 {
+                HStack(spacing: 10) {
+                    if item.hasNotes {
+                        Label(store.language.tr("Nota", "Note"), systemImage: "doc.text")
+                            .font(.caption2.weight(.medium))
+                    }
+                    if item.linkCount > 0 {
+                        Label("\(item.linkCount)", systemImage: "link")
+                            .font(.caption2.weight(.medium))
+                    }
+                    if item.attachmentCount > 0 {
+                        Label("\(item.attachmentCount)", systemImage: "paperclip")
+                            .font(.caption2.weight(.medium))
+                    }
+                }
+                .foregroundStyle(palette.textSecondary)
+            }
         }
     }
 
@@ -530,6 +566,8 @@ private struct TrackerDetailSheet: View {
                         }
                         .buttonStyle(.plain)
                     }
+
+                    TaskSpecEditorSection(store: store, itemId: item.id)
 
                     VStack(alignment: .leading, spacing: 10) {
                         Text(store.language.tr("Trabajar con el asistente", "Work with assistant"))

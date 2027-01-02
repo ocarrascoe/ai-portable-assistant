@@ -61,6 +61,7 @@ fn session(id: &str, provider: &str, workspace: &Path) -> AgentSession {
         pinned: false,
         archived: false,
         read_only: false,
+        automation_name: None,
     }
 }
 

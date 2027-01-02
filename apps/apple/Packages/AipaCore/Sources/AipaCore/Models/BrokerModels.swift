@@ -269,6 +269,7 @@ public struct AgentSession: Codable, Sendable, Equatable, Hashable, Identifiable
     public let pinned: Bool
     public let archived: Bool
     public let readOnly: Bool
+    public let automationName: String?
 
     enum CodingKeys: String, CodingKey {
         case id, title, workspace, status, provider, model, preview, pinned, archived
@@ -278,6 +279,14 @@ public struct AgentSession: Codable, Sendable, Equatable, Hashable, Identifiable
         case parentSessionId = "parent_session_id"
         case stepCount = "step_count"
         case readOnly = "read_only"
+        case automationName = "automation_name"
+    }
+
+    public var isAutomation: Bool {
+        guard let name = automationName?.trimmingCharacters(in: .whitespacesAndNewlines) else {
+            return false
+        }
+        return !name.isEmpty
     }
 
     public var isRunning: Bool { status.lowercased() == "running" }
@@ -307,6 +316,7 @@ public struct AgentSession: Codable, Sendable, Equatable, Hashable, Identifiable
         pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
         archived = try c.decodeIfPresent(Bool.self, forKey: .archived) ?? false
         readOnly = try c.decodeIfPresent(Bool.self, forKey: .readOnly) ?? false
+        automationName = try c.decodeIfPresent(String.self, forKey: .automationName)
     }
 }
 
@@ -382,6 +392,57 @@ public struct TrackerItem: Codable, Sendable, Equatable, Identifiable {
     public let description: String?
     public let url: String?
     public let provider: String
+    public let hasNotes: Bool
+    public let linkCount: Int
+    public let attachmentCount: Int
+
+    enum CodingKeys: String, CodingKey {
+        case id, key, summary, status, priority, description, url, provider
+        case hasNotes = "has_notes"
+        case linkCount = "link_count"
+        case attachmentCount = "attachment_count"
+    }
+
+    public init(
+        id: String,
+        key: String,
+        summary: String,
+        status: String,
+        priority: String,
+        description: String? = nil,
+        url: String? = nil,
+        provider: String,
+        hasNotes: Bool = false,
+        linkCount: Int = 0,
+        attachmentCount: Int = 0
+    ) {
+        self.id = id
+        self.key = key
+        self.summary = summary
+        self.status = status
+        self.priority = priority
+        self.description = description
+        self.url = url
+        self.provider = provider
+        self.hasNotes = hasNotes
+        self.linkCount = linkCount
+        self.attachmentCount = attachmentCount
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        key = try c.decode(String.self, forKey: .key)
+        summary = try c.decode(String.self, forKey: .summary)
+        status = try c.decode(String.self, forKey: .status)
+        priority = try c.decode(String.self, forKey: .priority)
+        description = try c.decodeIfPresent(String.self, forKey: .description)
+        url = try c.decodeIfPresent(String.self, forKey: .url)
+        provider = try c.decode(String.self, forKey: .provider)
+        hasNotes = try c.decodeIfPresent(Bool.self, forKey: .hasNotes) ?? false
+        linkCount = try c.decodeIfPresent(Int.self, forKey: .linkCount) ?? 0
+        attachmentCount = try c.decodeIfPresent(Int.self, forKey: .attachmentCount) ?? 0
+    }
 
     public var projectGroup: String {
         let prefix = key.split(separator: "-").first.map(String.init)?.trimmingCharacters(in: .whitespaces)
@@ -403,6 +464,181 @@ public struct TrackerItem: Codable, Sendable, Equatable, Identifiable {
             return .inProgress
         }
         return .pending
+    }
+}
+
+public struct TaskLink: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public var url: String
+    public var label: String
+
+    public init(id: String = "lnk-\(UUID().uuidString)", url: String, label: String = "") {
+        self.id = id
+        self.url = url
+        self.label = label
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? "lnk-\(UUID().uuidString)"
+        url = try c.decode(String.self, forKey: .url)
+        label = try c.decodeIfPresent(String.self, forKey: .label) ?? ""
+    }
+}
+
+public struct TaskAttachment: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let filename: String
+    public let mimeType: String
+    public let sizeBytes: Int
+    public let createdAt: String
+    public let filePath: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, filename
+        case mimeType = "mime_type"
+        case sizeBytes = "size_bytes"
+        case createdAt = "created_at"
+        case filePath = "file_path"
+    }
+
+    public init(
+        id: String,
+        filename: String,
+        mimeType: String,
+        sizeBytes: Int,
+        createdAt: String,
+        filePath: String = ""
+    ) {
+        self.id = id
+        self.filename = filename
+        self.mimeType = mimeType
+        self.sizeBytes = sizeBytes
+        self.createdAt = createdAt
+        self.filePath = filePath
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        filename = try c.decode(String.self, forKey: .filename)
+        mimeType = try c.decodeIfPresent(String.self, forKey: .mimeType) ?? "application/octet-stream"
+        sizeBytes = try c.decodeIfPresent(Int.self, forKey: .sizeBytes) ?? 0
+        createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
+        filePath = try c.decodeIfPresent(String.self, forKey: .filePath) ?? ""
+    }
+
+    public var isImage: Bool {
+        mimeType.lowercased().hasPrefix("image/")
+    }
+
+    public var isVideo: Bool {
+        mimeType.lowercased().hasPrefix("video/")
+    }
+
+    /// Strips the leading numeric timestamp prefix added by the broker for display.
+    public var displayName: String {
+        if let dash = filename.firstIndex(of: "-"),
+           filename[..<dash].allSatisfy(\.isNumber),
+           filename.index(after: dash) < filename.endIndex {
+            return String(filename[filename.index(after: dash)...])
+        }
+        return filename
+    }
+}
+
+public struct TaskSpec: Codable, Sendable, Equatable {
+    public var notes: String
+    public var links: [TaskLink]
+    public var attachments: [TaskAttachment]
+    public var updatedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case notes, links, attachments
+        case updatedAt = "updated_at"
+    }
+
+    public init(
+        notes: String = "",
+        links: [TaskLink] = [],
+        attachments: [TaskAttachment] = [],
+        updatedAt: String = ""
+    ) {
+        self.notes = notes
+        self.links = links
+        self.attachments = attachments
+        self.updatedAt = updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        links = try c.decodeIfPresent([TaskLink].self, forKey: .links) ?? []
+        attachments = try c.decodeIfPresent([TaskAttachment].self, forKey: .attachments) ?? []
+        updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt) ?? ""
+    }
+
+    public var isEmpty: Bool {
+        notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && links.isEmpty
+            && attachments.isEmpty
+    }
+
+    public func formatContextForPrompt() -> String {
+        var sections: [String] = []
+        let cleanNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanNotes.isEmpty {
+            sections.append("Detailed prompt / notes:\n\(cleanNotes)")
+        }
+        if !links.isEmpty {
+            var lines = ["Reference links:"]
+            for link in links {
+                let lbl = link.label.trimmingCharacters(in: .whitespacesAndNewlines)
+                lines.append(lbl.isEmpty ? "- \(link.url)" : "- \(lbl): \(link.url)")
+            }
+            sections.append(lines.joined(separator: "\n"))
+        }
+        if !attachments.isEmpty {
+            var lines = ["Attached files (local paths for inspection):"]
+            for att in attachments {
+                lines.append("- \(att.filename) (\(att.mimeType)): \(att.filePath)")
+            }
+            sections.append(lines.joined(separator: "\n"))
+        }
+        return sections.joined(separator: "\n\n")
+    }
+}
+
+public struct CreateTrackerItemRequest: Encodable, Sendable, Equatable {
+    public let projectPrefix: String
+    public let summary: String
+    public let priority: String?
+    public let phase: String?
+    public let criteria: String?
+    public let notes: String?
+    public let links: [TaskLink]
+
+    enum CodingKeys: String, CodingKey {
+        case projectPrefix = "project_prefix"
+        case summary, priority, phase, criteria, notes, links
+    }
+
+    public init(
+        projectPrefix: String,
+        summary: String,
+        priority: String? = nil,
+        phase: String? = nil,
+        criteria: String? = nil,
+        notes: String? = nil,
+        links: [TaskLink] = []
+    ) {
+        self.projectPrefix = projectPrefix
+        self.summary = summary
+        self.priority = priority
+        self.phase = phase
+        self.criteria = criteria
+        self.notes = notes
+        self.links = links
     }
 }
 

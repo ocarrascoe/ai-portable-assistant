@@ -215,6 +215,7 @@ fn sample_session(
         pinned: false,
         archived: false,
         read_only: false,
+        automation_name: None,
     }
 }
 

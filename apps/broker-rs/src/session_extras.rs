@@ -289,6 +289,7 @@ pub fn read_antigravity_db_sessions(
             pinned: false,
             archived: false,
             read_only: false,
+            automation_name: None,
         });
     }
 
@@ -570,6 +571,52 @@ fn extract_latest_preview_from_log(
     user_fallback
 }
 
+fn load_antigravity_automation_map(sidecar_dir: &Path) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    let Ok(entries) = fs::read_dir(sidecar_dir) else {
+        return map;
+    };
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        if !dir.is_dir() {
+            continue;
+        }
+        let Some(name) = dir.file_name().and_then(|s| s.to_str()).map(str::trim) else {
+            continue;
+        };
+        if name.is_empty() {
+            continue;
+        }
+        let events_dir = dir.join("events");
+        let Ok(event_files) = fs::read_dir(&events_dir) else {
+            continue;
+        };
+        for ev in event_files.flatten() {
+            let ev_path = ev.path();
+            if ev_path.extension().and_then(|s| s.to_str()) != Some("json") {
+                continue;
+            }
+            let Ok(raw) = fs::read_to_string(&ev_path) else {
+                continue;
+            };
+            let Ok(val) = serde_json::from_str::<Value>(&raw) else {
+                continue;
+            };
+            if let Some(conv_id) = val
+                .get("payload")
+                .and_then(|p| p.get("newConversation"))
+                .and_then(|nc| nc.get("conversationId"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                map.insert(conv_id.to_string(), name.to_string());
+            }
+        }
+    }
+    map
+}
+
 pub fn enrich_sessions_metadata(
     sessions: &mut [AgentSession],
     db_path: &Path,
@@ -578,6 +625,14 @@ pub fn enrich_sessions_metadata(
     antigravity_enabled: bool,
 ) {
     let annotations = load_session_annotations(annotations_path);
+    let automation_map = if antigravity_enabled {
+        brain_dir
+            .parent()
+            .map(|p| load_antigravity_automation_map(&p.join("sidecar_data")))
+            .unwrap_or_default()
+    } else {
+        HashMap::new()
+    };
     let needs_db_preview = antigravity_enabled
         && sessions.iter().any(|s| {
             s.preview.is_none()
@@ -609,6 +664,12 @@ pub fn enrich_sessions_metadata(
         }
         let is_antigravity = antigravity_enabled
             && crate::config::normalize_agent_id(&session.provider) == Some("antigravity");
+        if is_antigravity
+            && session.automation_name.is_none()
+            && let Some(auto_name) = automation_map.get(&session.id)
+        {
+            session.automation_name = Some(auto_name.clone());
+        }
         if is_antigravity
             && session.preview.is_none()
             && let Some(raw_db_prev) = db_previews.get(&session.id)
@@ -1223,6 +1284,55 @@ mod tests {
             false,
         );
         assert_eq!(disabled[0].preview, None);
+    }
+
+    #[test]
+    fn maps_antigravity_sidecar_events_to_automation_name() {
+        let root = tempfile::tempdir().unwrap();
+        let brain = root.path().join("brain");
+        let events = root
+            .path()
+            .join("sidecar_data")
+            .join("nightly-health-check")
+            .join("events");
+        fs::create_dir_all(&brain).unwrap();
+        fs::create_dir_all(&events).unwrap();
+        fs::write(
+            events.join("ev1.json"),
+            r#"{"payload":{"newConversation":{"conversationId":"auto-1","prompt":"check"}}}"#,
+        )
+        .unwrap();
+
+        let mut sessions: Vec<AgentSession> = vec![
+            serde_json::from_value(serde_json::json!({
+                "id": "auto-1",
+                "title": "Auto Run",
+                "workspace": "/tmp",
+                "status": "idle",
+                "provider": "antigravity"
+            }))
+            .unwrap(),
+            serde_json::from_value(serde_json::json!({
+                "id": "normal-1",
+                "title": "Normal Chat",
+                "workspace": "/tmp",
+                "status": "idle",
+                "provider": "antigravity"
+            }))
+            .unwrap(),
+        ];
+        enrich_sessions_metadata(
+            &mut sessions,
+            &root.path().join("missing.db"),
+            &brain,
+            &root.path().join("annotations.json"),
+            true,
+        );
+        assert_eq!(
+            sessions[0].automation_name.as_deref(),
+            Some("nightly-health-check")
+        );
+        assert_eq!(sessions[1].automation_name, None);
     }
 
     #[test]

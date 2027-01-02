@@ -98,6 +98,8 @@ pub struct AgentSession {
     pub archived: bool,
     #[serde(default)]
     pub read_only: bool,
+    #[serde(default)]
+    pub automation_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]

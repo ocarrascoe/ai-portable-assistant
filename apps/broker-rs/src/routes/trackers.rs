@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use axum::body::Bytes;
-use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::body::{Body, Bytes};
+use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -12,12 +12,17 @@ use serde::{Deserialize, Serialize};
 use crate::AppState;
 use crate::providers::agent::CreateSessionRequest;
 use crate::providers::tracker::{
-    DEFAULT_DISPATCH_INSTRUCTION, TrackerItem, validate_tracker_item_id,
+    CreateTrackerItemRequest, DEFAULT_DISPATCH_INSTRUCTION, TrackerItem, validate_tracker_item_id,
 };
 use crate::routes::agents::{
     emit_state_event, extract_device_id, record_audit, resolve_agent_workspace,
 };
 use crate::security::SecurityError;
+use crate::task_specs::{
+    TaskLink, delete_task_attachment, format_spec_context, guess_mime_type, load_task_spec,
+    load_task_spec_summary, read_task_attachment_path, save_task_attachment,
+    save_task_spec_metadata,
+};
 
 #[derive(Debug, Serialize)]
 struct TrackerItemsResponse {
@@ -61,6 +66,30 @@ struct TransitionPayload {
     status: String,
 }
 
+#[derive(Debug, Deserialize)]
+struct SaveTaskSpecPayload {
+    #[serde(default)]
+    notes: String,
+    #[serde(default)]
+    links: Vec<TaskLink>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CreateTaskPayload {
+    project_prefix: String,
+    summary: String,
+    #[serde(default)]
+    priority: Option<String>,
+    #[serde(default)]
+    phase: Option<String>,
+    #[serde(default)]
+    criteria: Option<String>,
+    #[serde(default)]
+    notes: Option<String>,
+    #[serde(default)]
+    links: Vec<TaskLink>,
+}
+
 #[derive(Debug, Serialize)]
 struct TransitionResponse {
     item: TrackerItem,
@@ -68,7 +97,22 @@ struct TransitionResponse {
 
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
-        .route("/v1/trackers/items", get(list_items_handler))
+        .route(
+            "/v1/trackers/items",
+            get(list_items_handler).post(create_item_handler),
+        )
+        .route(
+            "/v1/trackers/items/{id}/spec",
+            get(get_task_spec_handler).put(save_task_spec_handler),
+        )
+        .route(
+            "/v1/trackers/items/{id}/attachments",
+            post(upload_task_attachment_handler).layer(DefaultBodyLimit::max(25 * 1024 * 1024)),
+        )
+        .route(
+            "/v1/trackers/items/{id}/attachments/{name}",
+            get(get_task_attachment_handler).delete(delete_task_attachment_handler),
+        )
         .route(
             "/v1/trackers/items/{id}/dispatch",
             post(dispatch_item_handler),
@@ -80,12 +124,184 @@ pub fn router() -> Router<Arc<AppState>> {
 }
 
 async fn list_items_handler(State(state): State<Arc<AppState>>) -> Response {
+    let specs_dir = state.config.task_specs_dir();
     match state.tracker_provider.list_items().await {
-        Ok(items) => Json(TrackerItemsResponse {
-            provider: state.tracker_provider.provider_id(),
-            items,
+        Ok(mut items) => {
+            for item in &mut items {
+                let s = load_task_spec_summary(&specs_dir, &item.id);
+                item.has_notes = s.has_notes;
+                item.link_count = s.link_count;
+                item.attachment_count = s.attachment_count;
+            }
+            Json(TrackerItemsResponse {
+                provider: state.tracker_provider.provider_id(),
+                items,
+            })
+            .into_response()
+        }
+        Err(err) => err.into_response(),
+    }
+}
+
+async fn create_item_handler(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(payload): Json<CreateTaskPayload>,
+) -> Response {
+    let device_id = extract_device_id(&headers);
+    let created = match state
+        .tracker_provider
+        .create_item(CreateTrackerItemRequest {
+            project_prefix: payload.project_prefix,
+            summary: payload.summary,
+            priority: payload.priority,
+            phase: payload.phase,
+            criteria: payload.criteria,
         })
-        .into_response(),
+        .await
+    {
+        Ok(item) => item,
+        Err(err) => {
+            record_audit(&state, &device_id, "tracker_create", "error");
+            return err.into_response();
+        }
+    };
+
+    let mut item = created;
+    let notes = payload.notes.unwrap_or_default();
+    if !notes.trim().is_empty() || !payload.links.is_empty() {
+        match save_task_spec_metadata(&state.config.task_specs_dir(), &item.id, notes, payload.links)
+        {
+            Ok(spec) => {
+                item.has_notes = !spec.notes.trim().is_empty();
+                item.link_count = spec.links.len();
+                item.attachment_count = spec.attachments.len();
+            }
+            Err(err) => return err.into_response(),
+        }
+    }
+    record_audit(&state, &device_id, &format!("tracker_create:{}", item.id), "created");
+    (StatusCode::CREATED, Json(TransitionResponse { item })).into_response()
+}
+
+async fn get_task_spec_handler(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Response {
+    if let Err(err) = validate_tracker_item_id(&id) {
+        return err.into_response();
+    }
+    let spec = load_task_spec(&state.config.task_specs_dir(), &id);
+    Json(spec).into_response()
+}
+
+async fn save_task_spec_handler(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(payload): Json<SaveTaskSpecPayload>,
+) -> Response {
+    let device_id = extract_device_id(&headers);
+    if let Err(err) = validate_tracker_item_id(&id) {
+        return err.into_response();
+    }
+    match save_task_spec_metadata(
+        &state.config.task_specs_dir(),
+        &id,
+        payload.notes,
+        payload.links,
+    ) {
+        Ok(spec) => {
+            record_audit(&state, &device_id, &format!("tracker_spec_save:{id}"), "saved");
+            Json(spec).into_response()
+        }
+        Err(err) => err.into_response(),
+    }
+}
+
+async fn upload_task_attachment_handler(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    mut multipart: Multipart,
+) -> Response {
+    let device_id = extract_device_id(&headers);
+    if let Err(err) = validate_tracker_item_id(&id) {
+        return err.into_response();
+    }
+    let mut picked: Option<(String, Vec<u8>)> = None;
+    while let Ok(Some(field)) = multipart.next_field().await {
+        let name = field.name().unwrap_or("").to_string();
+        let filename = field
+            .file_name()
+            .map(ToString::to_string)
+            .unwrap_or_else(|| "attachment.bin".to_string());
+        if name == "file" || picked.is_none() {
+            if let Ok(data) = field.bytes().await
+                && !data.is_empty()
+            {
+                picked = Some((filename, data.to_vec()));
+                if name == "file" {
+                    break;
+                }
+            }
+        }
+    }
+    let Some((filename, bytes)) = picked else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "bad_request", "message": "missing file field" })),
+        )
+            .into_response();
+    };
+    match save_task_attachment(&state.config.task_specs_dir(), &id, &filename, &bytes) {
+        Ok(att) => {
+            record_audit(&state, &device_id, &format!("tracker_att_upload:{id}"), "saved");
+            (StatusCode::CREATED, Json(att)).into_response()
+        }
+        Err(err) => err.into_response(),
+    }
+}
+
+async fn get_task_attachment_handler(
+    State(state): State<Arc<AppState>>,
+    Path((id, name)): Path<(String, String)>,
+) -> Response {
+    let path = match read_task_attachment_path(&state.config.task_specs_dir(), &id, &name) {
+        Ok(p) => p,
+        Err(err) => return err.into_response(),
+    };
+    let bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(err) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": "io_error", "message": err.to_string() })),
+            )
+                .into_response();
+        }
+    };
+    let content_type = guess_mime_type(&name);
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(header::CACHE_CONTROL, "private, no-store")
+        .body(Body::from(bytes))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+async fn delete_task_attachment_handler(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path((id, name)): Path<(String, String)>,
+) -> Response {
+    let device_id = extract_device_id(&headers);
+    match delete_task_attachment(&state.config.task_specs_dir(), &id, &name) {
+        Ok(spec) => {
+            record_audit(&state, &device_id, &format!("tracker_att_delete:{id}"), "deleted");
+            Json(spec).into_response()
+        }
         Err(err) => err.into_response(),
     }
 }
@@ -215,6 +431,11 @@ async fn dispatch_item_handler(
                 .into_response();
         };
         prompt = format!("{}\n{}", action.instruction(), untrusted_issue);
+    }
+    let spec_ctx = format_spec_context(&load_task_spec(&state.config.task_specs_dir(), &id));
+    if !spec_ctx.is_empty() {
+        prompt.push_str("\n\n");
+        prompt.push_str(&spec_ctx);
     }
 
     if let Some(session) = target_session {

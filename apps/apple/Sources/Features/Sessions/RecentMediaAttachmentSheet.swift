@@ -194,8 +194,12 @@ struct RecentMediaAttachmentSheet: View {
     private func fetchTopAssets() {
         let options = PHFetchOptions()
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-        options.fetchLimit = 14
-        options.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
+        options.fetchLimit = 20
+        options.predicate = NSPredicate(
+            format: "mediaType == %d OR mediaType == %d",
+            PHAssetMediaType.image.rawValue,
+            PHAssetMediaType.video.rawValue
+        )
         let result = PHAsset.fetchAssets(with: options)
         var collected: [PHAsset] = []
         collected.reserveCapacity(result.count)
@@ -209,6 +213,28 @@ struct RecentMediaAttachmentSheet: View {
         loadingAssetId = asset.localIdentifier
         errorMessage = nil
         defer { loadingAssetId = nil }
+
+        if asset.mediaType == .video {
+            guard let loaded = await loadVideoData(for: asset) else {
+                errorMessage = lang.tr("No se pudo cargar el video seleccionado.", "Could not load the selected video.")
+                return
+            }
+            guard loaded.data.count <= maxBytes else {
+                errorMessage = lang.tr("El video supera el limite de 50 MB.", "The video exceeds the 50 MB limit.")
+                return
+            }
+            let filename = "video-\(Int(Date().timeIntervalSince1970)).\(loaded.ext)"
+            onAttach(
+                PendingAttachment(
+                    filename: filename,
+                    mimeType: loaded.mimeType,
+                    data: loaded.data,
+                    iconName: "video.fill"
+                )
+            )
+            dismiss()
+            return
+        }
 
         let loaded = await loadImageData(for: asset)
         guard let data = loaded else {
@@ -244,6 +270,34 @@ struct RecentMediaAttachmentSheet: View {
             }
         }
     }
+
+    private func loadVideoData(for asset: PHAsset) async -> (data: Data, ext: String, mimeType: String)? {
+        await withCheckedContinuation { continuation in
+            let options = PHVideoRequestOptions()
+            options.isNetworkAccessAllowed = true
+            options.deliveryMode = .automatic
+            PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { avAsset, _, _ in
+                guard let urlAsset = avAsset as? AVURLAsset else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let ext = urlAsset.url.pathExtension.isEmpty ? "mov" : urlAsset.url.pathExtension.lowercased()
+                let mimeType = (ext == "mp4" || ext == "m4v") ? "video/mp4" : "video/quicktime"
+                guard let data = try? Data(contentsOf: urlAsset.url, options: .mappedIfSafe) else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                continuation.resume(returning: (data, ext, mimeType))
+            }
+        }
+    }
+}
+
+private func formatDuration(_ seconds: TimeInterval) -> String {
+    let total = max(0, Int(seconds.rounded()))
+    let mins = total / 60
+    let secs = total % 60
+    return String(format: "%d:%02d", mins, secs)
 }
 
 private struct RecentAssetThumbnailButton: View {
@@ -289,7 +343,19 @@ private struct RecentAssetThumbnailButton: View {
             .frame(width: 94, height: 94)
             .clipShape(.rect(cornerRadius: 14))
             .overlay(alignment: .bottomLeading) {
-                if asset.mediaSubtypes.contains(.photoScreenshot) {
+                if asset.mediaType == .video {
+                    HStack(spacing: 3) {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 8, weight: .bold))
+                        Text(formatDuration(asset.duration))
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(.black.opacity(0.70), in: Capsule())
+                    .padding(5)
+                } else if asset.mediaSubtypes.contains(.photoScreenshot) {
                     Text(lang.tr("Captura", "Screenshot"))
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.white)
@@ -306,7 +372,11 @@ private struct RecentAssetThumbnailButton: View {
         }
         .buttonStyle(.plain)
         .disabled(isLoading)
-        .accessibilityLabel(asset.mediaSubtypes.contains(.photoScreenshot) ? lang.tr("Adjuntar captura reciente", "Attach recent screenshot") : lang.tr("Adjuntar foto reciente", "Attach recent photo"))
+        .accessibilityLabel(
+            asset.mediaType == .video
+                ? lang.tr("Adjuntar video reciente", "Attach recent video")
+                : (asset.mediaSubtypes.contains(.photoScreenshot) ? lang.tr("Adjuntar captura reciente", "Attach recent screenshot") : lang.tr("Adjuntar foto reciente", "Attach recent photo"))
+        )
         .task(id: asset.localIdentifier) {
             #if canImport(UIKit)
             let options = PHImageRequestOptions()

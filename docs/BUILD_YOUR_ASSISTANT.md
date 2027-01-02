@@ -43,3 +43,6 @@ After onboarding, when the user asks to add a capability or customize their assi
 2. Register it in `apps/mobile/src/extensions/registry.ts` inside `CUSTOM_MODULES` with matching `id`.
 3. `App.tsx` automatically renders enabled extension modules returned in `capabilities.extensions` without altering onboarding or authentication flows.
 4. Keep UI copy clean (zero emojis), validate broker responses with `zod`, cover logic in `apps/mobile/tests/`, and re-verify before wrapping up.
+
+## Step 4: Persistence Options (Optional)
+If your custom module needs durable history beyond local client cache or simple JSON files, see [docs/PERSISTENCE_ARCHITECTURE.md](PERSISTENCE_ARCHITECTURE.md) for generic recommendations on local files vs optional self-hosted Postgres (`AIPA_DATABASE_URL`) and offline-first `/sync` queues. The final choice is always yours.

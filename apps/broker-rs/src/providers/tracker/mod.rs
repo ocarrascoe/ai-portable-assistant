@@ -33,6 +33,24 @@ pub struct TrackerItem {
     #[serde(default)]
     pub url: Option<String>,
     pub provider: String,
+    #[serde(default)]
+    pub has_notes: bool,
+    #[serde(default)]
+    pub link_count: usize,
+    #[serde(default)]
+    pub attachment_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateTrackerItemRequest {
+    pub project_prefix: String,
+    pub summary: String,
+    #[serde(default)]
+    pub priority: Option<String>,
+    #[serde(default)]
+    pub phase: Option<String>,
+    #[serde(default)]
+    pub criteria: Option<String>,
 }
 
 #[derive(Debug, Error)]
@@ -99,6 +117,15 @@ pub trait TaskTrackerProvider: Send + Sync {
     async fn transition_item(&self, id: &str, status: &str) -> Result<TrackerItem, TrackerError>;
 
     async fn build_dispatch_prompt(&self, id: &str) -> Result<String, TrackerError>;
+
+    async fn create_item(
+        &self,
+        _req: CreateTrackerItemRequest,
+    ) -> Result<TrackerItem, TrackerError> {
+        Err(TrackerError::ProviderFailure(
+            "creating tasks directly is not supported by this tracker provider".to_string(),
+        ))
+    }
 }
 
 /// Disabled tracker stub used when `trackers_enabled()` returns `false`.

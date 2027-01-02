@@ -79,6 +79,9 @@ extension AppStore {
     }
 
     public func markSessionUnread(_ sessionId: String) {
+        if let match = sessions.first(where: { $0.id == sessionId }), match.isAutomation {
+            return
+        }
         if unreadSessions.markUnread(sessionId, currentlyOpenSessionId: openTranscriptSessionId) {
             persistUnreadSessions()
             syncAppIconBadge()

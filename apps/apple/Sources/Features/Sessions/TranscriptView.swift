@@ -216,12 +216,103 @@ struct TranscriptView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     if !liveSession.readOnly && !liveSession.hostManaged {
-                        Picker("Modelo", selection: $selectedModel) {
-                            Label(store.language.tr("Por defecto", "Default"), systemImage: "cpu").tag("")
-                            ForEach(AvailableModels.catalog, id: \.id) { entry in
-                                Label(entry.label, systemImage: AvailableModels.icon(for: entry.id))
-                                    .tag(entry.id)
+                        Menu {
+                            Button {
+                                selectedModel = ""
+                            } label: {
+                                Label(
+                                    store.language.tr("Por defecto", "Default"),
+                                    systemImage: selectedModel.isEmpty ? "checkmark.circle.fill" : "cpu"
+                                )
                             }
+                            ForEach(AvailableModels.catalog(forProvider: liveSession.provider), id: \.id) { entry in
+                                let parsed = AvailableModels.parseSpec(selectedModel)
+                                if entry.id == "orchestrator" {
+                                    let isAnyOrch = parsed.modelId == "orchestrator" || parsed.modelId.hasPrefix("orchestrator:")
+                                    let orchTitle = isAnyOrch
+                                        ? AvailableModels.compactLabel(for: selectedModel, provider: liveSession.provider)
+                                        : entry.label
+                                    Menu {
+                                        ForEach(AvailableModels.orchestratorModels, id: \.id) { variant in
+                                            let isThisVariant = parsed.modelId == variant.id
+                                                || (parsed.modelId == "orchestrator" && variant.id == "orchestrator:neon")
+                                            let variantTitle = isThisVariant && parsed.effort != nil
+                                                ? "\(variant.label) · \(parsed.effort!.shortLabel)"
+                                                : variant.label
+                                            Menu {
+                                                ForEach(ReasoningEffort.allCases) { effort in
+                                                    let encoded = AvailableModels.encodeSpec(modelId: variant.id, effort: effort)
+                                                    let selected = selectedModel.lowercased() == encoded
+                                                    Button {
+                                                        selectedModel = encoded
+                                                    } label: {
+                                                        Label(
+                                                            effort.displayLabel,
+                                                            systemImage: selected ? "checkmark" : "gauge.with.dots.needle.33percent"
+                                                        )
+                                                    }
+                                                }
+                                            } label: {
+                                                Label(
+                                                    variantTitle,
+                                                    systemImage: isThisVariant ? "checkmark.circle.fill" : AvailableModels.icon(for: variant.id.replacingOccurrences(of: "orchestrator:", with: ""))
+                                                )
+                                            } primaryAction: {
+                                                selectedModel = AvailableModels.encodeSpec(
+                                                    modelId: variant.id,
+                                                    effort: isThisVariant ? (parsed.effort ?? .medium) : .medium
+                                                )
+                                            }
+                                        }
+                                    } label: {
+                                        Label(
+                                            orchTitle,
+                                            systemImage: isAnyOrch ? "checkmark.circle.fill" : AvailableModels.icon(for: entry.id)
+                                        )
+                                    } primaryAction: {
+                                        if isAnyOrch {
+                                            let targetId = parsed.modelId == "orchestrator" ? "orchestrator:neon" : parsed.modelId
+                                            selectedModel = AvailableModels.encodeSpec(modelId: targetId, effort: parsed.effort ?? .medium)
+                                        } else {
+                                            selectedModel = AvailableModels.encodeSpec(modelId: "orchestrator:neon", effort: .medium)
+                                        }
+                                    }
+                                } else {
+                                    let isThisModel = parsed.modelId == entry.id.lowercased()
+                                    let modelTitle = entry.label + (isThisModel && parsed.effort != nil ? " · \(parsed.effort!.shortLabel)" : "")
+                                    Menu {
+                                        ForEach(ReasoningEffort.allCases) { effort in
+                                            let encoded = AvailableModels.encodeSpec(modelId: entry.id, effort: effort)
+                                            let selected = selectedModel.lowercased() == encoded
+                                            Button {
+                                                selectedModel = encoded
+                                            } label: {
+                                                Label(
+                                                    effort.displayLabel,
+                                                    systemImage: selected ? "checkmark" : "gauge.with.dots.needle.33percent"
+                                                )
+                                            }
+                                        }
+                                    } label: {
+                                        Label(
+                                            modelTitle,
+                                            systemImage: isThisModel ? "checkmark.circle.fill" : AvailableModels.icon(for: entry.id)
+                                        )
+                                    } primaryAction: {
+                                        selectedModel = AvailableModels.encodeSpec(
+                                            modelId: entry.id,
+                                            effort: isThisModel ? (parsed.effort ?? .medium) : .medium
+                                        )
+                                    }
+                                }
+                            }
+                        } label: {
+                            Label(
+                                selectedModel.isEmpty
+                                    ? store.language.tr("Modelo", "Model")
+                                    : AvailableModels.compactLabel(for: selectedModel, provider: liveSession.provider),
+                                systemImage: selectedModel.isEmpty ? "cpu" : AvailableModels.icon(for: AvailableModels.parseSpec(selectedModel).modelId)
+                            )
                         }
                         Divider()
                     }

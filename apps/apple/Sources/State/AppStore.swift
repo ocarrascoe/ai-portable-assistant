@@ -154,13 +154,31 @@ public final class AppStore {
     }
 
     public var primarySessions: [AgentSession] {
-        sessions.filter { !$0.isSubagent && !$0.archived }
+        sessions.filter { !$0.isSubagent && !$0.archived && !$0.isAutomation }
             .sorted { lhs, rhs in
                 if lhs.id == activeProfile?.anchorSessionId { return true }
                 if rhs.id == activeProfile?.anchorSessionId { return false }
                 if lhs.pinned != rhs.pinned { return lhs.pinned && !rhs.pinned }
                 return lhs.updatedAt > rhs.updatedAt
             }
+    }
+
+    /// Returns only the latest run for each automation (grouped by `automationName`).
+    public var automationSessions: [(name: String, latest: AgentSession, runCount: Int)] {
+        let candidates = sessions.filter { !$0.isSubagent && !$0.archived && $0.isAutomation }
+        let grouped = Dictionary(grouping: candidates) {
+            ($0.automationName ?? "automation").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        }
+        return grouped.compactMap { (_, runs) -> (name: String, latest: AgentSession, runCount: Int)? in
+            let sorted = runs.sorted { lhs, rhs in
+                if lhs.isWaiting != rhs.isWaiting { return lhs.isWaiting }
+                if lhs.isRunning != rhs.isRunning { return lhs.isRunning }
+                return lhs.updatedAt > rhs.updatedAt
+            }
+            guard let latest = sorted.first else { return nil }
+            return (name: latest.automationName ?? "automation", latest: latest, runCount: runs.count)
+        }
+        .sorted { $0.latest.updatedAt > $1.latest.updatedAt }
     }
 
     public var anchorSession: AgentSession? {

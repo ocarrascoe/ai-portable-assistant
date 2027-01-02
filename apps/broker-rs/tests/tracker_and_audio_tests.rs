@@ -302,6 +302,7 @@ impl AgentProvider for RecordingAgentProvider {
             pinned: false,
             archived: false,
             read_only: false,
+            automation_name: None,
         })
     }
 

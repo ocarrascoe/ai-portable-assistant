@@ -139,6 +139,9 @@ impl JiraProvider {
             description,
             url,
             provider: self.provider_id().to_string(),
+            has_notes: false,
+            link_count: 0,
+            attachment_count: 0,
         }
     }
 

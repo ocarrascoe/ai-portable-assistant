@@ -395,6 +395,73 @@ public struct AipaBrokerClient: Sendable {
         )
     }
 
+    public func createTrackerItem(_ request: CreateTrackerItemRequest) async throws -> TransitionResponse {
+        try await requestJSON(
+            path: "/v1/trackers/items",
+            method: "POST",
+            body: request
+        )
+    }
+
+    public func fetchTaskSpec(itemId: String) async throws -> TaskSpec {
+        let enc = encodePathSegment(itemId)
+        return try await requestJSON(path: "/v1/trackers/items/\(enc)/spec")
+    }
+
+    public func saveTaskSpec(itemId: String, notes: String, links: [TaskLink]) async throws -> TaskSpec {
+        struct Payload: Encodable {
+            let notes: String
+            let links: [TaskLink]
+        }
+        let enc = encodePathSegment(itemId)
+        return try await requestJSON(
+            path: "/v1/trackers/items/\(enc)/spec",
+            method: "PUT",
+            body: Payload(notes: notes, links: links)
+        )
+    }
+
+    public func uploadTaskAttachment(
+        itemId: String,
+        filename: String,
+        mimeType: String,
+        data: Data
+    ) async throws -> TaskAttachment {
+        let enc = encodePathSegment(itemId)
+        let url = try makeURL(path: "/v1/trackers/items/\(enc)/attachments")
+        let boundary = "aipa-task-\(UUID().uuidString)"
+        var body = Data()
+        body.append(Data("--\(boundary)\r\n".utf8))
+        body.append(Data("Content-Disposition: form-data; name=\"file\"; filename=\"\(filename)\"\r\n".utf8))
+        body.append(Data("Content-Type: \(mimeType)\r\n\r\n".utf8))
+        body.append(data)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+
+        let req = authorizedRequest(
+            url: url,
+            method: "POST",
+            contentType: "multipart/form-data; boundary=\(boundary)",
+            body: body
+        )
+        let respData = try await performRaw(req)
+        return try decodeJSON(TaskAttachment.self, from: respData)
+    }
+
+    public func fetchTaskAttachmentData(itemId: String, filename: String) async throws -> Data {
+        let encId = encodePathSegment(itemId)
+        let encName = encodePathSegment(filename)
+        let url = try makeURL(path: "/v1/trackers/items/\(encId)/attachments/\(encName)")
+        return try await performRaw(authorizedRequest(url: url, method: "GET"))
+    }
+
+    public func deleteTaskAttachment(itemId: String, filename: String) async throws -> TaskSpec {
+        let encId = encodePathSegment(itemId)
+        let encName = encodePathSegment(filename)
+        let url = try makeURL(path: "/v1/trackers/items/\(encId)/attachments/\(encName)")
+        let respData = try await performRaw(authorizedRequest(url: url, method: "DELETE"))
+        return try decodeJSON(TaskSpec.self, from: respData)
+    }
+
     // MARK: - Notifications
 
     public func notificationHistory(limit: Int = 30) async throws -> NotificationHistoryResponse {

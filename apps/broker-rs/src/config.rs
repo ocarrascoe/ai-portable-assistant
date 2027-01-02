@@ -97,6 +97,9 @@ pub struct BrokerConfig {
     /// Optional dedicated directory for broker-owned profile state.
     #[serde(default)]
     pub state_dir: Option<PathBuf>,
+    /// Optional Postgres URL for custom stateful extensions (empty = file-based).
+    #[serde(default)]
+    pub database_url: Option<String>,
     pub audit_log_path: PathBuf,
     pub tls_cert_path: Option<PathBuf>,
     pub tls_key_path: Option<PathBuf>,
@@ -144,6 +147,7 @@ impl Default for BrokerConfig {
             audio_ffmpeg_timeout_ms: 30_000,
             audio_whisper_timeout_ms: 300_000,
             state_dir: None,
+            database_url: None,
             audit_log_path: PathBuf::from("audit.jsonl"),
             tls_cert_path: None,
             tls_key_path: None,
@@ -205,6 +209,11 @@ impl BrokerConfig {
             .map_or_else(crate::session_extras::default_attachments_dir, |dir| {
                 dir.join("attachments")
             })
+    }
+
+    #[must_use]
+    pub fn task_specs_dir(&self) -> PathBuf {
+        self.broker_state_dir().join("task_specs")
     }
 
     /// Load configuration from a TOML file.
@@ -332,6 +341,7 @@ impl BrokerConfig {
         apply_path_lookup(&get_var, "AIPA_WHISPER_MODEL", &mut self.whisper_model);
         apply_path_lookup(&get_var, "AIPA_FFMPEG_BIN", &mut self.ffmpeg_bin);
         apply_opt_path_lookup(&get_var, "AIPA_STATE_DIR", &mut self.state_dir);
+        apply_opt_string_lookup(&get_var, "AIPA_DATABASE_URL", &mut self.database_url);
         apply_path_lookup(&get_var, "AIPA_AUDIT_LOG_PATH", &mut self.audit_log_path);
         apply_opt_path_lookup(&get_var, "AIPA_TLS_CERT_PATH", &mut self.tls_cert_path);
         apply_opt_path_lookup(&get_var, "AIPA_TLS_KEY_PATH", &mut self.tls_key_path);

@@ -9,6 +9,7 @@ struct SessionsListView: View {
     @State private var showArchived = false
     @State private var showCreateSheet = false
     @State private var navSession: AgentSession?
+    @State private var showAutomations = true
 
     private var palette: AipaPalette { store.palette }
 
@@ -37,6 +38,18 @@ struct SessionsListView: View {
         if showArchived { return filteredSessions }
         let anchorId = store.anchorSession?.id
         return filteredSessions.filter { !$0.pinned && $0.id != anchorId }
+    }
+
+    private var automationsInFilter: [(name: String, latest: AgentSession, runCount: Int)] {
+        guard !showArchived else { return [] }
+        let base = store.automationSessions
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return base }
+        return base.filter {
+            $0.name.localizedStandardContains(query)
+                || $0.latest.title.localizedStandardContains(query)
+                || $0.latest.workspaceName.localizedStandardContains(query)
+        }
     }
 
     var body: some View {
@@ -82,6 +95,39 @@ struct SessionsListView: View {
                                 .foregroundStyle(palette.textSecondary)
                         }
                     }
+
+                    if !automationsInFilter.isEmpty {
+                        Section {
+                            DisclosureGroup(isExpanded: $showAutomations) {
+                                ForEach(automationsInFilter, id: \.name) { entry in
+                                    automationListRow(entry.latest, automationName: entry.name, runCount: entry.runCount)
+                                }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "clock.arrow.trianglehead.2.counterclockwise.rotate.90")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(palette.accentWarm)
+                                    Text(store.language.tr("Automatizaciones", "Automations"))
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(palette.textPrimary)
+                                    Spacer()
+                                    Text("\(automationsInFilter.count)")
+                                        .font(.caption2.weight(.bold))
+                                        .foregroundStyle(palette.textSecondary)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(palette.border.opacity(0.45), in: Capsule())
+                                }
+                            }
+                        } footer: {
+                            Text(store.language.tr(
+                                "Solo se muestra la ultima ejecucion de cada automatizacion.",
+                                "Only the latest run of each automation is shown."
+                            ))
+                            .font(.caption2)
+                            .foregroundStyle(palette.textSecondary)
+                        }
+                    }
                 }
             }
             .listStyle(.insetGrouped)
@@ -119,7 +165,7 @@ struct SessionsListView: View {
                 }
             }
             .overlay {
-                if filteredSessions.isEmpty {
+                if filteredSessions.isEmpty && automationsInFilter.isEmpty {
                     ContentUnavailableView(
                         showArchived ? store.language.tr("Sin archivadas", "No archived chats") : store.language.tr("Sin conversaciones", "No conversations"),
                         systemImage: "bubble.left.and.bubble.right",
@@ -142,6 +188,45 @@ struct SessionsListView: View {
                 }
             }
         }
+    }
+
+    private func automationListRow(_ session: AgentSession, automationName: String, runCount: Int) -> some View {
+        Button {
+            store.selectedSessionId = session.id
+            store.markSessionRead(session.id)
+            navSession = session
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(automationName)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(palette.textPrimary)
+                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(store.language.tr("Ultima: \(session.title)", "Latest: \(session.title)"))
+                            .font(.caption)
+                            .foregroundStyle(palette.textSecondary)
+                            .lineLimit(1)
+                        if runCount > 1 {
+                            Text(store.language.tr("\(runCount) ejec.", "\(runCount) runs"))
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(palette.accentWarm)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1)
+                                .background(palette.accentWarm.opacity(0.14), in: Capsule())
+                        }
+                    }
+                }
+                Spacer()
+                SessionStatusBadge(
+                    status: session.status,
+                    hasPending: !session.pendingInteractions.isEmpty,
+                    palette: palette
+                )
+            }
+            .padding(.vertical, 4)
+        }
+        .listRowBackground(palette.card)
     }
 
     private func sessionListRow(_ session: AgentSession) -> some View {

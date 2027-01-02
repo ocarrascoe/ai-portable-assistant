@@ -156,6 +156,33 @@ public struct QuickPromptChip: Codable, Sendable, Equatable, Identifiable {
     ]
 }
 
+public enum ReasoningEffort: String, Codable, Sendable, Equatable, CaseIterable, Identifiable {
+    case low
+    case medium
+    case high
+    case xhigh
+
+    public var id: String { rawValue }
+
+    public var displayLabel: String {
+        switch self {
+        case .low: return "Light"
+        case .medium: return "Medium"
+        case .high: return "High"
+        case .xhigh: return "Extra High"
+        }
+    }
+
+    public var shortLabel: String {
+        switch self {
+        case .low: return "Light"
+        case .medium: return "Medium"
+        case .high: return "High"
+        case .xhigh: return "X-High"
+        }
+    }
+}
+
 public enum AvailableModels {
     public static let catalog: [(id: String, label: String)] = [
         ("helium", "Gemini Helium"),
@@ -167,16 +194,100 @@ public enum AvailableModels {
         ("opus", "Claude Opus 5.5"),
     ]
 
+    public static let codexCatalog: [(id: String, label: String)] = [
+        ("gpt-6.3-astra", "GPT-6.3 Astra"),
+        ("gpt-6.2-astra", "GPT-6.2 Astra"),
+        ("gpt-6.2-sol", "GPT-6.2 Sol"),
+        ("gpt-6.1-terra", "GPT-6.1 Terra"),
+        ("gpt-6.1-sol", "GPT-6.1 Sol"),
+        ("gpt-6-astra", "GPT-6 Astra"),
+        ("gpt-6-sol", "GPT-6 Sol"),
+        ("gpt-6-luna", "GPT-6 Luna"),
+        ("gpt-5.6-luna", "GPT-5.6 Luna"),
+    ]
+
+    public static let orchestratorModels: [(id: String, label: String, shortLabel: String)] = [
+        ("orchestrator:neon", "Orchestrator (Neon)", "Orch · Neon"),
+        ("orchestrator:carbon", "Orchestrator (Carbon)", "Orch · Carbon"),
+        ("orchestrator:opus", "Orchestrator (Opus)", "Orch · Opus"),
+    ]
+
+    public static func catalog(forProvider raw: String) -> [(id: String, label: String)] {
+        if raw.lowercased() == "codex" {
+            return codexCatalog
+        }
+        return catalog
+    }
+
+    public static func parseSpec(_ raw: String) -> (modelId: String, effort: ReasoningEffort?) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let atIdx = trimmed.firstIndex(of: "@") {
+            let modelPart = String(trimmed[..<atIdx]).trimmingCharacters(in: .whitespaces)
+            let effPart = String(trimmed[trimmed.index(after: atIdx)...]).trimmingCharacters(in: .whitespaces)
+            return (modelPart, ReasoningEffort(rawValue: effPart))
+        }
+        return (trimmed, nil)
+    }
+
+    public static func encodeSpec(modelId: String, effort: ReasoningEffort?) -> String {
+        let clean = modelId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard let effort else { return clean }
+        return "\(clean)@\(effort.rawValue)"
+    }
+
+    public static func isValid(_ modelSpec: String, forProvider raw: String) -> Bool {
+        let (base, _) = parseSpec(modelSpec)
+        guard !base.isEmpty else { return false }
+        if raw.lowercased() != "codex" && orchestratorModels.contains(where: { $0.id == base }) {
+            return true
+        }
+        return catalog(forProvider: raw).contains { $0.id.lowercased() == base }
+    }
+
+    public static func label(for modelSpec: String, provider raw: String) -> String {
+        let (base, effort) = parseSpec(modelSpec)
+        let baseName: String
+        if let orch = orchestratorModels.first(where: { $0.id == base }) {
+            baseName = orch.label
+        } else {
+            baseName = catalog(forProvider: raw).first(where: { $0.id.lowercased() == base })?.label ?? base
+        }
+        if let effort {
+            return "\(baseName) · \(effort.displayLabel)"
+        }
+        return baseName
+    }
+
+    public static func compactLabel(for modelSpec: String, provider raw: String) -> String {
+        let (base, effort) = parseSpec(modelSpec)
+        let baseName: String
+        if let orch = orchestratorModels.first(where: { $0.id == base }) {
+            baseName = orch.shortLabel
+        } else {
+            baseName = catalog(forProvider: raw).first(where: { $0.id.lowercased() == base })?.label ?? base
+        }
+        if let effort {
+            return "\(baseName) · \(effort.shortLabel)"
+        }
+        return baseName
+    }
+
     public static func icon(for id: String) -> String {
-        switch id.lowercased() {
-        case "helium": "wind"
-        case "hydrogen": "bolt.fill"
-        case "neon": "sparkles"
-        case "carbon": "hexagon.fill"
-        case "orchestrator": "point.3.connected.trianglepath.dotted"
-        case "sonnet": "text.bubble.fill"
-        case "opus": "crown.fill"
-        default: "cpu"
+        let lower = id.lowercased()
+        if lower.hasPrefix("orchestrator") { return "point.3.connected.trianglepath.dotted" }
+        switch lower {
+        case "helium": return "wind"
+        case "hydrogen": return "bolt.fill"
+        case "neon": return "sparkles"
+        case "carbon": return "hexagon.fill"
+        case "sonnet": return "text.bubble.fill"
+        case "opus": return "crown.fill"
+        default:
+            if lower.contains("astra") { return "sparkles.rectangle.stack.fill" }
+            if lower.contains("sol") { return "sun.max.fill" }
+            if lower.contains("terra") { return "globe.americas.fill" }
+            if lower.contains("luna") { return "moon.stars.fill" }
+            return "cpu"
         }
     }
 }

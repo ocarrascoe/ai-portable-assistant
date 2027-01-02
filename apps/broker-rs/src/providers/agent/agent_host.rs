@@ -445,6 +445,7 @@ fn make_session(
         pinned: false,
         archived: status & STATUS_ARCHIVED != 0,
         read_only: true,
+        automation_name: None,
     }
 }
 

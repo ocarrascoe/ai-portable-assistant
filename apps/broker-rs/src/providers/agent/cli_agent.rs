@@ -222,6 +222,7 @@ impl AgentProvider for CliAgentProvider {
             pinned: false,
             archived: false,
             read_only: false,
+            automation_name: None,
         };
 
         {
